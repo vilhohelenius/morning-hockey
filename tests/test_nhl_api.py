@@ -158,3 +158,13 @@ def test_stats_query_caches_identical_queries_but_not_different_ones():
     assert again == [{"n": 1}]  # served from cache
     assert different == [{"n": 2}]  # different cayenneExp -> real second request
     assert session.calls == 2
+
+
+def test_stats_query_pages_past_the_100_row_cap():
+    session = FakeSession(
+        [FakeResponse(200, {"data": [{"n": 1}], "total": 2}), FakeResponse(200, {"data": [{"n": 2}], "total": 2})]
+    )
+    client = NHLClient(session=session)
+
+    assert client._stats_query("skater/bios", "x", "[]", -1) == [{"n": 1}, {"n": 2}]
+    assert session.calls == 2

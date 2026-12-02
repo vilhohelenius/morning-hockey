@@ -64,13 +64,13 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       roundKeyValue = roundKey(games);
       const gsaxByGame = await fetchGamesGoalieGsax(db, games.map((g) => g.game_id));
       for (const game of games) {
-        const [{ box }, youtubeUrl, gameXg] = await Promise.all([
+        const [{ box, fetchError }, youtubeUrl, gameXg] = await Promise.all([
           getBoxScore(db, game),
           game.is_finished ? resolveHighlightsUrl(db, context.env, game) : Promise.resolve(null),
           fetchGameTeamXg(db, game.game_id, game.away_abbrev, game.home_abbrev),
         ]);
 
-        if (!box) missingBoxes++;
+        if (!box || fetchError) missingBoxes++;
         // In-progress game: the DB score lags, so take the running tally.
         const lastGoal = box && !game.is_finished ? box.goals[box.goals.length - 1] : undefined;
         if (lastGoal) {

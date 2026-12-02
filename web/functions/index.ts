@@ -280,8 +280,8 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       // Finished or live: the shared cached-or-fetch path (short TTL while
       // live, permanent once finished -- see _shared/boxScoreCache).
       // Not started yet: no box score exists.
-      const box = game.is_finished || isLive(game) ? (await getBoxScore(db, game, boxRows)).box : null;
-      if (!box && (game.is_finished || isLive(game))) missingBoxes++;
+      const { box, fetchError } = game.is_finished || isLive(game) ? await getBoxScore(db, game, boxRows) : { box: null, fetchError: false };
+      if (fetchError || (!box && (game.is_finished || isLive(game)))) missingBoxes++;
 
       // The card's own score otherwise only updates every ~30 min (the
       // fast tier's own sync cadence) -- for a live game, the box score

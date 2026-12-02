@@ -350,7 +350,9 @@ export async function getBoxScore(
     return { box, fetchError: false };
   } catch (error) {
     console.error(`Box score fetch failed for game ${game.game_id}:`, error);
-    if (cached) return { box: fromCacheRow(cached), fetchError: false };
+    // A row captured mid-game is only a partial fallback (e.g. a timeline
+    // ending at the 2nd period): flag it so list pages retry.
+    if (cached) return { box: fromCacheRow(cached), fetchError: cached.live_json !== null };
     return { box: null, fetchError: true };
   }
 }

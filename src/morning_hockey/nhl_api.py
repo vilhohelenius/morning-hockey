@@ -118,23 +118,28 @@ class NHLClient:
         """Query a season-long stats report (api.nhle.com/stats/rest)."""
         key = ("stats", resource, cayenne_exp, sort, limit)
         if key not in self._cache:
-            response = self._request(
-                f"{STATS_BASE_URL}/{resource}",
-                params={"cayenneExp": cayenne_exp, "sort": sort, "limit": limit},
-            )
-            self._cache[key] = response.json()["data"]
+            self._cache[key] = self._stats_pages(resource, {"cayenneExp": cayenne_exp, "sort": sort, "limit": limit})
         return self._cache[key]
+
+    def _stats_pages(self, resource: str, params: dict) -> list[dict]:
+        """The API returns at most 100 rows per request (even with limit=-1),
+        so page with `start` until `total` (or a positive limit) is reached."""
+        limit = params["limit"]
+        rows: list[dict] = []
+        while True:
+            body = self._request(f"{STATS_BASE_URL}/{resource}", params={**params, "start": len(rows)}).json()
+            rows += body["data"]
+            if not body["data"] or len(rows) >= body.get("total", 0) or 0 < limit <= len(rows):
+                return rows[:limit] if limit > 0 else rows
 
     def skater_summary(self, cayenne_exp: str, sort: str, limit: int = -1) -> list[dict]:
         return self._stats_query("skater/summary", cayenne_exp, sort, limit)
 
     def skater_game_rows(self, cayenne_exp: str) -> list[dict]:
-        """One row per skater per game (isGame=true); the API returns at most 10000 rows."""
-        response = self._request(
-            f"{STATS_BASE_URL}/skater/summary",
-            params={"isGame": "true", "cayenneExp": cayenne_exp, "limit": -1},
-        )
-        return response.json()["data"]
+        """One row per skater per game (isGame=true). The sort keeps paging
+        stable; the API caps `total` at 10000, so keep the date window narrow."""
+        sort = '[{"property":"gameId","direction":"ASC"},{"property":"playerId","direction":"ASC"}]'
+        return self._stats_pages("skater/summary", {"isGame": "true", "cayenneExp": cayenne_exp, "sort": sort, "limit": -1})
 
     def skater_bios(self, cayenne_exp: str, sort: str, limit: int = -1) -> list[dict]:
         """Like skater_summary, but includes nationalityCode and currentTeamAbbrev."""
