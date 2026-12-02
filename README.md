@@ -8,7 +8,7 @@ kaikille 32 joukkueelle osoitteessa https://morning-hockey.pages.dev.
 ## Ominaisuudet
 
 Valikko: Etusivu, Suosikit, Sarjataulukko, Tilastot, Analytiikka, Joukkueet, Pelit,
-Playoffit, Arkisto ja Asetukset. Pelaajahaku on ylä-/sivupalkissa.
+Ennusteet, Arkisto ja Asetukset. Pelaajahaku on ylä-/sivupalkissa.
 
 ### Etusivu (`/`)
 Edellisen illan ottelut suomalaisten pelaajien maali-/syöttö-/torjuntarivein,
@@ -42,13 +42,13 @@ ottelujen form-taulukko (W/L/OTL, järjestys pistekeskiarvon mukaan).
 
 <img src="docs/screenshots/pisteporssi.png" alt="Pistepörssi" width="250"> <img src="docs/screenshots/suomiporssi.png" alt="Suomipörssi" width="250"> <img src="docs/screenshots/analytiikka.png" alt="Analytiikka" width="250"> <img src="docs/screenshots/edistyneet.png" alt="Edistyneet tilastot" width="250">
 
-### Playoffit (`/playoffit`)
+### Ennusteet (`/ennusteet`, vanha `/playoffit` ohjautuu tänne)
 Playoff-kaavio (1. kierroksen parit johdettuna sarjataulukosta, joukkueen playoff-%), sarjatilanne
 (villikortti ja divisioonat, mukana playoff-% ja ennustetut pisteet xP) sekä **Playoff-ennuste**:
 piirakka playoff-todennäköisyyksistä liigan, konferenssien tai divisioonien mukaan. Ennuste on
-season-simulaatiosta (ks. [Playoff-ennuste](#playoff-ennuste)).
+season-simulaatiosta (ks. [Playoff-ennuste](#playoff-ennuste)). **Power ranking** -välilehti listaa joukkueet voimaluvun mukaan.
 
-<img src="docs/screenshots/playoffit.png" alt="Playoffit" width="250">
+<img src="docs/screenshots/playoffit.png" alt="Ennusteet" width="250">
 
 ### Pelit
 - `/otteluohjelma` seuraavat 8 päivää
@@ -168,7 +168,7 @@ web/
   functions/            Cloudflare Pages Functions (TypeScript), yksi
                          reitti/tiedosto per sivu, lukee env.DB:tä (D1):
                          index, suosikit, sarjataulukko, tilastot, maalivahtiporssi,
-                         suomiporssi, odotetut, analytiikka, playoffit,
+                         suomiporssi, odotetut, analytiikka, ennusteet,
                          otteluohjelma, primetime, bingo, tulospiilo, arkisto/,
                          ottelut/, joukkueet/, pelaajat/, haku/, kirjaudu/, omat/, tietosuoja
   functions/_shared/     Layout, muotoilu, autentikaatio, ottelun raportti,
@@ -299,5 +299,8 @@ jäljellä olevan runkosarjan 100 000 kertaa (`winprob/season.py`, ydin `winprob
 xGoalBoostin `simcore.py`:stä, pidä synkassa). Joukkuetilat tulevat samasta D1-historiasta kuin otteluennakossa,
 aikataulu ja tulokset 32 `club-schedule-season`-kutsulla (~1 min). Tulos: yksi rivi / joukkue / päivä
 (`season_sim`, historia säilytetään): playoff-, divisioona- ja Presidents' Trophy -todennäköisyys sekä odotetut
-loppupisteet (10–90 %). Playoffit-sivu näyttää viimeisimmän tilanteen (playoff-% kaaviossa, taulukoissa ja piirakoissa, xP taulukoissa) ja selitysosion. Kausiennuste-välilehti näyttää simuloidun kaavion (todennäköisimmät jatkoon pääsijät ja mestari), divisioonan voiton (kolme todennäköisintä per divisioona) sekä Presidents' Trophyn ja Stanley Cupin top 5. Pisteväli tallennetaan, mutta sivu ei näytä sitä. Uusi taulu pitää ajaa
+loppupisteet (10–90 %). Ennusteet-sivu näyttää viimeisimmän tilanteen (playoff-% kaaviossa, taulukoissa ja piirakoissa, xP taulukoissa) ja selitysosion. Kausiennuste-välilehti näyttää simuloidun kaavion (todennäköisimmät jatkoon pääsijät ja mestari), divisioonan voiton (kolme todennäköisintä per divisioona) sekä Presidents' Trophyn ja Stanley Cupin top 5. Pisteväli tallennetaan, mutta sivu ei näytä sitä. Uusi taulu pitää ajaa
 D1:een käsin (`d1/schema.sql`, `CREATE TABLE season_sim`). Cup: simulaation lopuksi pelataan pudotuspelisarjat (best-of-7, kotietu parhaalla runkosarjalla, `series_win` ja `_series` `simcore.py`:ssä), ottelutodennäköisyydet nykytilasta kutistettuna playoff-päivään. Simulaatio laskee myös todennäköisyyden päästä kierroksen läpi (`p_round2`, `p_conf_final`, `p_final`). Uudet sarakkeet pitää lisätä D1:een käsin: `ALTER TABLE season_sim ADD COLUMN p_cup REAL;` ja samoin `p_round2`, `p_conf_final`, `p_final`.
+
+Power ranking (`season_sim.power`): todennäköisyys voittaa liigan keskiarvojoukkue ilman kotietua ja lepoeroa, miinus 50
+(prosenttiyksikköä). Olemassa olevaan tietokantaan ennen seuraavaa ajoa: `ALTER TABLE season_sim ADD COLUMN power REAL;`

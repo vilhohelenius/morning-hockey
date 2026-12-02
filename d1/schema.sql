@@ -628,6 +628,7 @@ CREATE TABLE IF NOT EXISTS season_sim (
     p_round2 REAL,
     p_conf_final REAL,
     p_final REAL,
+    power REAL,  -- added later: ALTER TABLE season_sim ADD COLUMN power REAL;
     PRIMARY KEY (season, as_of, abbrev)
 );
 

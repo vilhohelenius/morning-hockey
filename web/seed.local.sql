@@ -4,7 +4,7 @@
 
 -- Eastern/Atlantic: TOR/BOS/TBL top 3, FLA/MTL/OTT fill out the wildcard
 -- pool. Eastern/Metropolitan, Western/Central, Western/Pacific added below
--- so both conferences have their full 2-division shape -- playoffit.ts
+-- so both conferences have their full 2-division shape -- ennusteet.ts
 -- needs at least 2 divisions per conference and 2+ wildcard candidates to
 -- build a round-1 bracket at all.
 INSERT INTO standings_rows (abbrev, as_of_date, name, logo, conference, division, division_rank, wildcard_rank, qualified, games_played, wins, losses, ot_losses, points, goal_differential, updated_at) VALUES
@@ -184,3 +184,8 @@ INSERT INTO game_box_scores (game_id, final_type, goals_json, team_stats_json, a
 '[]', '[]', '[]', '[]',
 '{"periodNumber":2,"periodType":"REG","timeRemaining":"11:18","inIntermission":false}',
 '2026-10-02T23:45:00Z');
+
+-- Playoff odds + power ranking (/ennusteet): rough values derived from standings.
+INSERT INTO season_sim (season, as_of, abbrev, games_played, points, exp_points, points_p10, points_p90, p_playoffs, p_division, p_presidents, p_cup, p_round2, p_conf_final, p_final, power)
+SELECT 20262027, as_of_date, abbrev, games_played, points, 60 + points * 3, 50 + points * 3, 70 + points * 3, points / 15.0, points / 40.0, points / 200.0, points / 200.0, points / 30.0, points / 60.0, points / 120.0, goal_differential * 1.5
+FROM standings_rows;

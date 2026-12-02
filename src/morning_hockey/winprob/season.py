@@ -21,7 +21,7 @@ _FINISHED = {"FINAL", "OFF"}
 _COLUMNS = [
     "season", "as_of", "abbrev", "games_played", "points", "exp_points", "points_p10", "points_p90",
     "p_playoffs", "p_division", "p_presidents", "p_cup",
-    "p_round2", "p_conf_final", "p_final",
+    "p_round2", "p_conf_final", "p_final", "power",
 ]
 
 
@@ -53,6 +53,17 @@ def series_matrix(state: WinProbState, abbrevs: list[str], season: int, day: dt.
                 lin[i, j] = sum(MODEL["coef"][c] * f[c] for cols in MODEL["groups"].values() for c in cols)
     p = shrink(lin, days_ahead, MODEL["intercept"], horizon)  # p[i, j]: home i beats away j
     return series_win(p, 1 - p.T)
+
+
+def power_scores(state: WinProbState, abbrevs: list[str], season: int, day: dt.date) -> np.ndarray:
+    """P(beat an average team), neutral ice and rest, minus 50 (percentage points)."""
+    cols = [c for k, group in MODEL["groups"].items() if k != "context" for c in group]
+    strength = []
+    for a in abbrevs:
+        f = state.features(_TEAM_IDS[a], _TEAM_IDS[abbrevs[0]], season, day, {})  # relative to any fixed team
+        strength.append(sum(MODEL["coef"][c] * f[c] for c in cols))
+    z = np.array(strength) - np.mean(strength)  # linear model: vs the league average
+    return 100 / (1 + np.exp(-z)) - 50
 
 
 def simulate_season(history: list[dict], schedule: list[dict], divisions: dict[str, tuple[str, str]], today: dt.date,
@@ -103,13 +114,15 @@ def simulate_season(history: list[dict], schedule: list[dict], divisions: dict[s
     sim = simulate(base, np.array([idx[g["home"]] for g in rem]), np.array([idx[g["away"]] for g in rem]),
                    outcome_cum(p, ot_rate, so_share), divs, confs, sims, np.random.default_rng(seed), sw=sw)
     pts = sim["pts"]
+    power = power_scores(state, abbrevs, season, today)
     return [
         {"season": season, "as_of": today.isoformat(), "abbrev": a, "games_played": int(gp[i]), "points": int(base[0, i]),
          "exp_points": round(float(pts[:, i].mean()), 1), "points_p10": float(np.percentile(pts[:, i], 10)),
          "points_p90": float(np.percentile(pts[:, i], 90)), "p_playoffs": round(float(sim["playoffs"][i]), 4),
          "p_division": round(float(sim["division"][i]), 4), "p_presidents": round(float(sim["presidents"][i]), 4),
          "p_cup": round(float(sim["cup"][i]), 4), "p_round2": round(float(sim["advance"][0, i]), 4),
-         "p_conf_final": round(float(sim["advance"][1, i]), 4), "p_final": round(float(sim["advance"][2, i]), 4)}
+         "p_conf_final": round(float(sim["advance"][1, i]), 4), "p_final": round(float(sim["advance"][2, i]), 4),
+         "power": round(float(power[i]), 1)}
         for a, i in idx.items()
     ]
 

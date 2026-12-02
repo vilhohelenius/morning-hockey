@@ -1,7 +1,8 @@
 import datetime as dt
 import pytest
 
-from morning_hockey.winprob.season import fetch_schedule, simulate_season
+from morning_hockey.winprob.season import fetch_schedule, power_scores, simulate_season
+from morning_hockey.winprob.model import WinProbState
 from morning_hockey.winprob.sync import _TEAM_IDS
 
 TEAMS = sorted(set(_TEAM_IDS) - {"ARI"})
@@ -45,3 +46,13 @@ def test_fetch_schedule_reads_scores_and_states():
 
     got = fetch_schedule(Fake(), ["BOS", "TOR"])
     assert [(g["id"], g["finished"], g["final_type"]) for g in got] == [(1, True, "OT"), (2, False, "REG")]
+
+
+def test_power_scores_rank_the_winner_first():
+    state = WinProbState()
+    side = {"gf": 5, "ga": 1, "xgf": 4.0, "xga": 1.0, "xgf5": 3.0, "xga5": 1.0, "sog_f": 35, "sog_a": 20, "dz": 3}
+    lose = {"gf": 1, "ga": 5, "xgf": 1.0, "xga": 4.0, "xgf5": 1.0, "xga5": 3.0, "sog_f": 20, "sog_a": 35, "dz": 3}
+    state.update({"season": 20262027, "date": "2026-10-10", "final_type": "REG", "home_id": _TEAM_IDS["BOS"],
+                  "away_id": _TEAM_IDS["TOR"], "teams": {_TEAM_IDS["BOS"]: side, _TEAM_IDS["TOR"]: lose}, "goalies": []})
+    power = dict(zip(TEAMS, power_scores(state, TEAMS, 20262027, TODAY)))
+    assert power["BOS"] == max(power.values()) > 0 > min(power.values()) == power["TOR"]
