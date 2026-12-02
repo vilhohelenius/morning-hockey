@@ -114,6 +114,14 @@ CREATE TABLE IF NOT EXISTS rookie_season_stats (
 
 CREATE INDEX IF NOT EXISTS idx_rookie_season_stats_points ON rookie_season_stats(points DESC);
 
+-- Sync-only cache of the per-player rookie eligibility check (fixed for a season).
+CREATE TABLE IF NOT EXISTS rookie_status (
+    season_id INTEGER NOT NULL,
+    player_id INTEGER NOT NULL,
+    is_rookie INTEGER NOT NULL,
+    PRIMARY KEY (season_id, player_id)
+);
+
 CREATE TABLE IF NOT EXISTS standings_rows (
     abbrev TEXT PRIMARY KEY,
     as_of_date TEXT NOT NULL,

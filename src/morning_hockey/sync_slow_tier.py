@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+import time
 
 from .d1_sync import (
     D1Client,
@@ -32,7 +33,34 @@ from .team import build_all_team_rosters, build_all_team_season_stats
 
 def _sync(d1: D1Client, key: str, data, write, label: str) -> None:
     result = sync_if_changed(d1, key, data, write)
-    print(f"{label}: unchanged, skipped." if result is None else f"{label}: wrote {result}.")
+    outcome = "unchanged, skipped" if result is None else f"wrote {result}"
+    print(f"{label}: {outcome}. ({_lap():.0f} s)", flush=True)
+
+
+_last_lap = time.monotonic()
+
+
+def _lap() -> float:
+    """Seconds since the previous call: each step's fetch + write time."""
+    global _last_lap
+    previous, _last_lap = _last_lap, time.monotonic()
+    return _last_lap - previous
+
+
+def _rookies(d1: D1Client, client: NHLClient, season_id: int):
+    d1.execute("CREATE TABLE IF NOT EXISTS rookie_status (season_id INTEGER NOT NULL, player_id INTEGER NOT NULL, "
+               "is_rookie INTEGER NOT NULL, PRIMARY KEY (season_id, player_id))")
+    stored = d1.execute("SELECT player_id, is_rookie FROM rookie_status WHERE season_id = ?", [season_id])
+    known = {r["player_id"]: bool(r["is_rookie"]) for r in stored["result"][0]["results"]}
+    before = set(known)
+    rookies = build_rookie_top(client, season_id, known=known)
+    new = [(season_id, pid, int(flag)) for pid, flag in known.items() if pid not in before]
+    for i in range(0, len(new), 30):  # D1 allows 100 bound params per query
+        chunk = new[i:i + 30]
+        d1.execute("INSERT OR REPLACE INTO rookie_status VALUES " + ",".join(["(?, ?, ?)"] * len(chunk)),
+                   [v for row in chunk for v in row])
+    print(f"Rookie checks: {len(new)} new profile(s), {len(before)} cached.")
+    return rookies
 
 
 # Slow-tier data only changes when games finish, so most runs are skipped; these
@@ -61,6 +89,7 @@ def run() -> None:
         return
 
     season_id = current_season_id(client)
+    _lap()
 
     skaters = build_skater_top(client, season_id)
     _sync(d1, "skaters", (season_id, skaters), lambda: sync_skater_stats(d1, skaters, season_id), "Skaters")
@@ -68,7 +97,7 @@ def run() -> None:
     goalies = build_goalie_top(client, season_id)
     _sync(d1, "goalies", (season_id, goalies), lambda: sync_goalie_stats(d1, goalies, season_id), "Goalies")
 
-    rookies = build_rookie_top(client, season_id)
+    rookies = _rookies(d1, client, season_id)
     _sync(d1, "rookies", (season_id, rookies), lambda: sync_rookie_stats(d1, rookies, season_id), "Rookies")
 
     standings = build_standings(client)

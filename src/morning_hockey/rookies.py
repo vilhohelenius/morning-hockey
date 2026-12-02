@@ -63,7 +63,10 @@ def _is_rookie(landing: dict, season_id: int) -> bool:
     return True
 
 
-def build_rookie_top(client: NHLClient, season_id: int, limit: int = 100) -> list[SkaterStatRow]:
+def build_rookie_top(client: NHLClient, season_id: int, limit: int = 100,
+                     known: dict[int, bool] | None = None) -> list[SkaterStatRow]:
+    """known: this season's already checked player_id -> is_rookie; new checks are added to it."""
+    known = {} if known is None else known
     cayenne_exp = f"seasonId={season_id} and gameTypeId=2"
     all_skaters = client.skater_bios(cayenne_exp, _SORT, limit=-1)
 
@@ -71,8 +74,10 @@ def build_rookie_top(client: NHLClient, season_id: int, limit: int = 100) -> lis
     for row in all_skaters:
         if not _is_candidate(row, season_id):
             continue
-        landing = client.player_landing(row["playerId"])
-        if _is_rookie(landing, season_id):
+        player_id = row["playerId"]
+        if player_id not in known:  # status is fixed for the season: one profile fetch per player
+            known[player_id] = _is_rookie(client.player_landing(player_id), season_id)
+        if known[player_id]:
             rookies.append(row)
 
     return [skater_row(row, season_id) for row in cap_per_position(rookies, limit)]

@@ -130,3 +130,14 @@ def test_build_rookie_top_skips_non_candidates_and_sorts_rookies_by_points():
 
     assert [r.name for r in rookies] == ["Rookie Three", "Rookie One"]
     assert rookies[0].points == 9
+
+
+def test_build_rookie_top_fetches_each_profile_only_once():
+    known: dict[int, bool] = {}
+    first = build_rookie_top(FakeClient(), SEASON_ID, known=known)
+
+    class NoLandings(FakeClient):
+        def player_landing(self, player_id):
+            raise AssertionError("cached player was refetched")
+
+    assert build_rookie_top(NoLandings(), SEASON_ID, known=known) == first
