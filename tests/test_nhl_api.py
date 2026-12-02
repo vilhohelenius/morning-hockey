@@ -168,3 +168,15 @@ def test_stats_query_pages_past_the_100_row_cap():
 
     assert client._stats_query("skater/bios", "x", "[]", -1) == [{"n": 1}, {"n": 2}]
     assert session.calls == 2
+
+
+def test_stats_query_adds_a_unique_tie_breaker_so_pages_do_not_overlap():
+    client = NHLClient(session=FakeSession([]))
+    seen = []
+    client._stats_pages = lambda resource, params: seen.append(params["sort"]) or []
+
+    client.skater_summary("x", '[{"property":"points","direction":"DESC"}]')
+    client.team_summary("x", "[]")
+
+    assert seen[0].endswith('{"property":"playerId","direction":"ASC"}]')
+    assert seen[1] == "[]"

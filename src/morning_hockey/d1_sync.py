@@ -149,6 +149,21 @@ def _goalie_params(row, season_id: int, synced_at: str) -> list:
     ]
 
 
+_ROWS_PER_INSERT = 100  # keeps a statement under D1's 100 KB limit
+
+
+def _insert_many(client: D1Client, sql: str, rows: list[list]) -> None:
+    """Runs a single-row INSERT ... VALUES (?, ...) statement as multi-row
+    inserts with inlined literals: one HTTP call per row is far too slow."""
+    head = sql[: sql.index("VALUES") + len("VALUES")]
+    for start in range(0, len(rows), _ROWS_PER_INSERT):
+        values = ",".join(
+            "(" + ",".join("NULL" if v is None else _sql_literal(v) for v in row) + ")"
+            for row in rows[start : start + _ROWS_PER_INSERT]
+        )
+        client.execute(f"{head} {values}")
+
+
 def sync_skater_stats(client: D1Client, rows: list, season_id: int) -> int:
     """Replaces the whole skater_season_stats table with the given rows.
     A full delete-then-reinsert (not an upsert) is deliberate: this is a
@@ -156,25 +171,22 @@ def sync_skater_stats(client: D1Client, rows: list, season_id: int) -> int:
     from the table too, not just never get updated again."""
     synced_at = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
     client.execute("DELETE FROM skater_season_stats")
-    for row in rows:
-        params = _skater_params(row, season_id, synced_at)
-        client.execute(_INSERT_SKATER_WITH_SHOTS_SQL, params[:-1] + [row.shots, synced_at])
+    _insert_many(client, _INSERT_SKATER_WITH_SHOTS_SQL,
+                 [_skater_params(row, season_id, synced_at)[:-1] + [row.shots, synced_at] for row in rows])
     return len(rows)
 
 
 def sync_goalie_stats(client: D1Client, rows: list, season_id: int) -> int:
     synced_at = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
     client.execute("DELETE FROM goalie_season_stats")
-    for row in rows:
-        client.execute(_INSERT_GOALIE_SQL, _goalie_params(row, season_id, synced_at))
+    _insert_many(client, _INSERT_GOALIE_SQL, [_goalie_params(row, season_id, synced_at) for row in rows])
     return len(rows)
 
 
 def sync_rookie_stats(client: D1Client, rows: list, season_id: int) -> int:
     synced_at = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
     client.execute("DELETE FROM rookie_season_stats")
-    for row in rows:
-        client.execute(_INSERT_ROOKIE_SQL, _skater_params(row, season_id, synced_at))
+    _insert_many(client, _INSERT_ROOKIE_SQL, [_skater_params(row, season_id, synced_at) for row in rows])
     return len(rows)
 
 
@@ -215,16 +227,14 @@ def sync_finnish_skaters(client: D1Client, rows: list, season_id: int) -> int:
     reinsert reasoning as the other leaderboard tables above."""
     synced_at = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
     client.execute("DELETE FROM finnish_skater_stats")
-    for row in rows:
-        client.execute(_INSERT_FINNISH_SKATER_SQL, _finnish_skater_params(row, season_id, synced_at))
+    _insert_many(client, _INSERT_FINNISH_SKATER_SQL, [_finnish_skater_params(row, season_id, synced_at) for row in rows])
     return len(rows)
 
 
 def sync_finnish_goalies(client: D1Client, rows: list, season_id: int) -> int:
     synced_at = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
     client.execute("DELETE FROM finnish_goalie_stats")
-    for row in rows:
-        client.execute(_INSERT_FINNISH_GOALIE_SQL, _finnish_goalie_params(row, season_id, synced_at))
+    _insert_many(client, _INSERT_FINNISH_GOALIE_SQL, [_finnish_goalie_params(row, season_id, synced_at) for row in rows])
     return len(rows)
 
 
@@ -344,31 +354,27 @@ def sync_team_rosters(client: D1Client, rosters: dict) -> tuple[int, int]:
     client.execute(_DELETE_ROSTER_SKATERS_SQL)
     client.execute(_DELETE_ROSTER_GOALIES_SQL)
 
-    skater_count = 0
-    goalie_count = 0
-    for abbrev, (skaters, goalies) in rosters.items():
-        for row in skaters:
-            client.execute(
-                _INSERT_ROSTER_SKATER_SQL,
-                [
-                    row.player_id, abbrev, row.name, row.position, row.nationality,
-                    row.sweater_number, row.headshot,
-                    row.games_played, row.goals, row.assists, row.points, row.plus_minus,
-                    row.avg_toi_seconds, row.penalty_minutes, synced_at,
-                ],
-            )
-            skater_count += 1
-        for row in goalies:
-            client.execute(
-                _INSERT_ROSTER_GOALIE_SQL,
-                [
-                    row.player_id, abbrev, row.name, row.nationality, row.sweater_number, row.headshot,
-                    row.games_played, row.wins, row.losses, row.ot_losses,
-                    row.goals_against_average, row.save_pct, row.shutouts, synced_at,
-                ],
-            )
-            goalie_count += 1
-    return skater_count, goalie_count
+    skater_rows = [
+        [
+            row.player_id, abbrev, row.name, row.position, row.nationality, row.sweater_number, row.headshot,
+            row.games_played, row.goals, row.assists, row.points, row.plus_minus,
+            row.avg_toi_seconds, row.penalty_minutes, synced_at,
+        ]
+        for abbrev, (skaters, _) in rosters.items()
+        for row in skaters
+    ]
+    goalie_rows = [
+        [
+            row.player_id, abbrev, row.name, row.nationality, row.sweater_number, row.headshot,
+            row.games_played, row.wins, row.losses, row.ot_losses,
+            row.goals_against_average, row.save_pct, row.shutouts, synced_at,
+        ]
+        for abbrev, (_, goalies) in rosters.items()
+        for row in goalies
+    ]
+    _insert_many(client, _INSERT_ROSTER_SKATER_SQL, skater_rows)
+    _insert_many(client, _INSERT_ROSTER_GOALIE_SQL, goalie_rows)
+    return len(skater_rows), len(goalie_rows)
 
 
 _UPSERT_TEAM_SEASON_STATS_SQL = """

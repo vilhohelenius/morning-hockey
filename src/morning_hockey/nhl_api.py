@@ -8,6 +8,7 @@ https://github.com/Zmalski/NHL-API-Reference
 """
 from __future__ import annotations
 
+import json
 import time
 
 import requests
@@ -116,6 +117,11 @@ class NHLClient:
 
     def _stats_query(self, resource: str, cayenne_exp: str, sort: str, limit: int) -> list[dict]:
         """Query a season-long stats report (api.nhle.com/stats/rest)."""
+        if not resource.startswith("team/"):
+            # Paging needs a total order: with ties, the API can repeat a player
+            # on two pages and drop another.
+            tie_break = {"property": "playerId", "direction": "ASC"}
+            sort = json.dumps(json.loads(sort) + [tie_break], separators=(",", ":"))
         key = ("stats", resource, cayenne_exp, sort, limit)
         if key not in self._cache:
             self._cache[key] = self._stats_pages(resource, {"cayenneExp": cayenne_exp, "sort": sort, "limit": limit})

@@ -1,3 +1,7 @@
+import ast
+import dataclasses
+import sqlite3
+from pathlib import Path
 import datetime as dt
 
 from morning_hockey.d1_sync import (
@@ -21,6 +25,12 @@ from morning_hockey.team import RosterGoalie, RosterSkater, SeasonStats
 from morning_hockey.schedule import HELSINKI, ScheduleDay, ScheduleGame, SchedulePage
 from morning_hockey.standings import Conference, Division, StandingsPage, StandingsRow
 from morning_hockey.suomiporssi import GoalieLeaderboardRow, LeaderboardRow
+
+
+def _values(call):
+    """First row of a batched insert's inlined VALUES list, as Python values."""
+    literals = call["json"]["sql"].split("VALUES ", 1)[1]
+    return list(ast.literal_eval(literals.split("),(")[0].strip("()").join("[]")))
 
 
 class FakeResponse:
@@ -179,7 +189,7 @@ def test_sync_skater_stats_deletes_then_reinserts_every_row():
     assert count == 1
     assert len(session.calls) == 2
     assert session.calls[0]["json"]["sql"] == "DELETE FROM skater_season_stats"
-    insert_params = session.calls[1]["json"]["params"]
+    insert_params = _values(session.calls[1])
     assert insert_params[0] == 1  # player_id
     assert insert_params[1] == 20262027  # season_id
     assert insert_params[2] == "Connor McDavid"
@@ -194,7 +204,7 @@ def test_sync_goalie_stats_deletes_then_reinserts_every_row():
 
     assert count == 1
     assert session.calls[0]["json"]["sql"] == "DELETE FROM goalie_season_stats"
-    insert_params = session.calls[1]["json"]["params"]
+    insert_params = _values(session.calls[1])
     assert insert_params[0] == 2
     assert insert_params[2] == "Jeremy Swayman"
     assert insert_params[11] == 1.5  # goals_against_average
@@ -209,7 +219,7 @@ def test_sync_rookie_stats_reuses_the_skater_shape_into_its_own_table():
 
     assert count == 1
     assert session.calls[0]["json"]["sql"] == "DELETE FROM rookie_season_stats"
-    assert session.calls[1]["json"]["params"][2] == "Connor McDavid"
+    assert _values(session.calls[1])[2] == "Connor McDavid"
 
 
 FIN_SKATER = LeaderboardRow(
@@ -250,7 +260,7 @@ def test_sync_finnish_skaters_deletes_then_reinserts_every_row():
 
     assert count == 1
     assert session.calls[0]["json"]["sql"] == "DELETE FROM finnish_skater_stats"
-    insert_params = session.calls[1]["json"]["params"]
+    insert_params = _values(session.calls[1])
     assert insert_params[0] == 3  # player_id
     assert insert_params[1] == 20262027  # season_id
     assert insert_params[2] == "Mikko Rantanen"
@@ -266,7 +276,7 @@ def test_sync_finnish_goalies_deletes_then_reinserts_every_row():
 
     assert count == 1
     assert session.calls[0]["json"]["sql"] == "DELETE FROM finnish_goalie_stats"
-    insert_params = session.calls[1]["json"]["params"]
+    insert_params = _values(session.calls[1])
     assert insert_params[0] == 4
     assert insert_params[2] == "Juuse Saros"
     assert insert_params[10] == 2.0  # goals_against_average
@@ -423,13 +433,13 @@ def test_sync_team_rosters_replaces_the_whole_table_across_every_team():
     assert session.calls[0]["json"]["sql"] == "DELETE FROM team_roster_skaters"
     assert session.calls[1]["json"]["sql"] == "DELETE FROM team_roster_goalies"
 
-    skater_params = session.calls[2]["json"]["params"]
+    skater_params = _values(session.calls[2])
     assert skater_params[0] == 5  # player_id
     assert skater_params[1] == "CHI"  # team_abbrev
     assert skater_params[4] == "CAN"  # nationality
     assert skater_params[5] == 98  # sweater_number
 
-    goalie_params = session.calls[3]["json"]["params"]
+    goalie_params = _values(session.calls[3])
     assert goalie_params[0] == 6
     assert goalie_params[1] == "CHI"
     assert goalie_params[3] == "CZE"  # nationality
@@ -504,3 +514,17 @@ def test_sync_if_changed_skips_unchanged_data():
     assert sync_if_changed(client, "k", [1, 2], lambda: writes.append(1) or 2) is None
     assert sync_if_changed(client, "k", [1, 3], lambda: writes.append(1) or 2) == 2
     assert len(writes) == 2
+
+
+def test_batched_roster_insert_runs_against_the_real_schema():
+    db = sqlite3.connect(":memory:")
+    db.executescript(Path("d1/schema.sql").read_text())
+
+    class SqliteD1:
+        def execute(self, sql, params=None):
+            db.execute(sql, params or [])
+
+    skaters = [dataclasses.replace(ROSTER_SKATER, player_id=i, name="Ryan O'Reilly Åäö") for i in range(250)]
+    sync_team_rosters(SqliteD1(), {"CHI": (skaters, [ROSTER_GOALIE])})
+
+    assert db.execute("SELECT count(*), max(name) FROM team_roster_skaters").fetchone() == (250, "Ryan O'Reilly Åäö")
