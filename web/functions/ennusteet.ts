@@ -505,7 +505,7 @@ function renderOpponents(ctx: Ctx, s: SimRow, opponents: Opponent[]): string {
         .filter((o) => o.round === k + 1 && ctx.rows.has(o.opponent))
         .sort((a, b) => b.p - a.p)
         .slice(0, 8)
-        .map((o) => bar(teamLink(ctx.rows.get(o.opponent)!, 26), o.p, formatOdds(o.p), color(o.opponent)))
+        .map((o) => bar(teamLink(ctx.rows.get(o.opponent)!, 26, false), o.p, formatOdds(o.p), color(o.opponent)))
         .join("")
     );
   });

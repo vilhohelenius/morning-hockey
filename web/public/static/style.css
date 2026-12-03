@@ -6340,10 +6340,11 @@ a.pf-s { color: inherit; text-decoration: none; }
 .enn-trend polyline { fill: none; stroke: var(--tc); stroke-width: 3; stroke-linejoin: round; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .enn-trend polyline { stroke: color-mix(in srgb, var(--tc) 65%, white); } }
 :root[data-theme="dark"] .enn-trend polyline { stroke: color-mix(in srgb, var(--tc) 65%, white); }
-.enn-opp { display: grid; grid-template-columns: 72px minmax(0, 1fr) 42px; gap: 8px; align-items: center; min-height: 32px; font-size: 0.82rem; }
+.enn-opp { display: grid; grid-template-columns: 26px minmax(0, 1fr) 42px; gap: 8px; align-items: center; min-height: 32px; font-size: 0.82rem; }
 .enn-opp .track span { display: block; height: 14px; border-radius: 3px; background: var(--tc); }
 .enn-opp b { text-align: right; }
 .enn-golf { color: var(--muted); }
+.enn-opp > :first-child { justify-self: center; display: block; }
 .enn-game, .enn-watch { display: grid; grid-template-columns: minmax(0, 1fr) 92px minmax(0, 1fr); gap: 4px; align-items: center; justify-items: stretch; text-align: center; }
 .enn-game { position: relative; overflow: hidden; padding-top: 16px; }
 .enn-game::before { content: ""; position: absolute; inset: 0 0 auto; height: 5px; background: linear-gradient(90deg, var(--away) 50%, var(--home) 50%); }
