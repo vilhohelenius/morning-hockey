@@ -1,7 +1,7 @@
 // Game page sections built from per-player data: on-ice xG table, on-ice xG share
 // chart and Game Score table.
 import { escapeHtml } from "./format";
-import { gameScore } from "./gameScore";
+import { gameScore, type GameScoreCounts } from "./gameScore";
 import type { PlayerGameStat } from "./types";
 
 export interface OnIce { sec: number; sec5: number; xgf: number; xga: number; xgf5: number; xga5: number }
@@ -63,6 +63,7 @@ export function renderXgShare(away: Side, home: Side, onice: Map<number, OnIce>)
     <div class="xgshare-section${five ? "" : " is-hidden"}" data-strength="${five ? "5v5" : "all"}">
       <div class="xgshare-plot">
         <span class="xgshare-y" style="top:0">100 %</span><span class="xgshare-y" style="top:50%">50 %</span><span class="xgshare-y" style="top:100%">0 %</span>
+        <span class="xgshare-y is-right" style="top:0">100 %</span><span class="xgshare-y is-right" style="top:50%">50 %</span><span class="xgshare-y is-right" style="top:100%">0 %</span>
         ${dots(away, 0, five)}${dots(home, 50, five)}
       </div>
     </div>`;
@@ -84,14 +85,25 @@ const heat = (v: number) => {
   return `<td style="background:color-mix(in srgb, ${v < 0 ? "#E07A32" : "#4678DC"} ${mix}%, transparent)">${v.toFixed(2)}</td>`;
 };
 
-export function renderGameScore(away: Side, home: Side): string {
+export async function fetchGameScoreCounts(db: D1Database, gameId: number): Promise<Record<string, GameScoreCounts> | null> {
+  try {
+    const row = await db.prepare("SELECT data FROM game_score_stats WHERE game_id = ?").bind(gameId).first<{ data: string }>();
+    return row ? JSON.parse(row.data) : null;
+  } catch (error) {
+    console.error(`Game score lookup failed for ${gameId}:`, error);
+    return null;
+  }
+}
+
+export function renderGameScore(away: Side, home: Side, counts: Record<string, GameScoreCounts> | null): string {
+  if (!counts) return "";
   const table = (side: Side, key: "away" | "home") => {
     const rows = side.skaters
-      .map((p) => ({ p, g: gameScore(p) }))
+      .flatMap((p) => (counts[p.player_id] ? [{ p, g: gameScore(counts[p.player_id]) }] : []))
       .sort((a, b) => b.g.total - a.g.total)
       .map(({ p, g }) => `
-        <tr data-name="${escapeHtml(p.name)}" data-sc="${g.scoring}" data-sh="${g.shooting}" data-on="${g.onIce}" data-di="${g.discipline}" data-gs="${g.total}">
-          ${playerCell(p)}${heat(g.scoring)}${heat(g.shooting)}${heat(g.onIce)}${heat(g.discipline)}${heat(g.total)}
+        <tr data-name="${escapeHtml(p.name)}" data-sc="${g.scoring}" data-sh="${g.shooting}" data-on="${g.onIce}" data-fo="${g.faceoffs}" data-di="${g.discipline}" data-gs="${g.total}">
+          ${playerCell(p)}${heat(g.scoring)}${heat(g.shooting)}${heat(g.onIce)}${heat(g.faceoffs)}${heat(g.discipline)}${heat(g.total)}
         </tr>`)
       .join("");
     return `
@@ -99,7 +111,7 @@ export function renderGameScore(away: Side, home: Side): string {
     <table class="stats-table">
       <thead><tr>
         <th data-sort="name" data-type="text">Pelaaja</th><th data-sort="sc">Pisteet</th><th data-sort="sh">Lauk.</th>
-        <th data-sort="on">Kentällä</th><th data-sort="di">Kuri</th><th data-sort="gs">GS</th>
+        <th data-sort="on">Kentällä</th><th data-sort="fo" title="Aloitukset">Aloit.</th><th data-sort="di">Kuri</th><th data-sort="gs">GS</th>
       </tr></thead>
       <tbody>${rows}</tbody>
     </table>
@@ -113,6 +125,6 @@ export function renderGameScore(away: Side, home: Side): string {
     <button type="button" class="toggle-segment" data-team="home">${escapeHtml(home.abbrev)}</button>
   </div>
   ${table(away, "away")}${table(home, "home")}
-  <p class="page-footnote">Yksinkertaistettu yhden pelin arvosana (Luszczyszynin Game Score): maalit ja syötöt, laukaukset ja blokit, +/- sekä jäähyt. Sininen on plussaa, oranssi miinusta.</p>
+  <p class="page-footnote">Luszczyszynin Game Score, yhden pelin arvosana. Pisteet: maalit, 1. ja 2. syötöt. Lauk.: laukaukset ja blokit. Kentällä: 5v5-laukaisuyritykset ja -maalit puolesta ja vastaan. Kuri: ansaitut ja otetut jäähyt. Sininen on plussaa, oranssi miinusta.</p>
 </section>`;
 }

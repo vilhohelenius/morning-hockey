@@ -18,7 +18,7 @@ export async function fetchShotMap(db: D1Database, gameId: number): Promise<Shot
 
 export const strengthOf = (skaters: number, opp: number) => (skaters > opp ? "yv" : skaters < opp ? "av" : skaters === 5 ? "5v5" : "even");
 
-interface Side { abbrev: string; color: string; skaters: PlayerGameStat[] }
+interface Side { abbrev: string; color: string; logo: string; skaters: PlayerGameStat[] }
 
 const chip = (value: string, label: string, active: boolean) =>
   `<button type="button" class="day-pill${active ? " active" : ""}" data-value="${value}" aria-pressed="${active}">${label}</button>`;
@@ -54,6 +54,7 @@ export function renderShotMap(shots: Shot[], homeId: number, away: Side, home: S
     <path d="M0 -42.5V42.5" class="rink-red"/><path d="M-25 -42.5V42.5M25 -42.5V42.5" class="rink-blue"/>
     <path d="M-89 -36.8V36.8M89 -36.8V36.8" class="rink-red"/><circle r="15" class="rink-line"/>
     <path d="M-89 -4a6 6 0 0 1 0 8M89 -4a6 6 0 0 0 0 8" class="rink-line"/>
+    <image href="${escapeHtml(away.logo)}" x="-23" y="-9" width="18" height="18"/><image href="${escapeHtml(home.logo)}" x="5" y="-9" width="18" height="18"/>
     ${dots}
   </svg>
   <p class="page-footnote">Pallon koko = xG · keltainen = maali · ${escapeHtml(home.abbrev)} hyökkää oikealle, ${escapeHtml(away.abbrev)} vasemmalle.</p>
@@ -79,14 +80,23 @@ export function renderXgFlow(shots: Shot[], homeId: number, away: Side, home: Si
     return `<path d="${path}H${W}" fill="none" stroke="${color}" stroke-width="2.5"/>${goals}`;
   };
   const breaks = [1200, 2400, ...(end > 3600 ? [3600] : [])].map((s) => `<path d="M${x(s)} 0V${H}" class="flow-grid" stroke-dasharray="3 3"/>`).join("");
+  const team = (side: Side, isHome: boolean) => `
+    <div class="flow-team${isHome ? " is-home" : ""}" style="border-color:${side.color}">
+      <img src="${escapeHtml(side.logo)}" alt=""><span>${escapeHtml(side.abbrev)}</span><strong>${total(isHome).toFixed(2)}</strong>
+    </div>`;
+  // Labels sized by period length so they stay under their part of the chart.
+  const labels = ["1. erä", "2. erä", "3. erä", ...(end > 3600 ? ["JA"] : [])]
+    .map((label, i) => `<span style="width:${((100 * (i < 3 ? 1200 : end - 3600)) / end).toFixed(2)}%">${label}</span>`)
+    .join("");
   return `
 <section class="game-card">
   <h2 class="section-title">xG pelin aikana</h2>
-  <div class="flow-totals"><span style="color:${away.color}">${escapeHtml(away.abbrev)} ${total(false).toFixed(2)}</span><span style="color:${home.color}">${total(true).toFixed(2)} ${escapeHtml(home.abbrev)}</span></div>
-  <svg class="xg-flow" viewBox="-4 -4 ${W + 8} ${H + 8}" role="img" aria-label="xG-kertymä">
+  <div class="flow-totals">${team(away, false)}${team(home, true)}</div>
+  <svg class="xg-flow" viewBox="0 -4 ${W} ${H + 8}" role="img" aria-label="xG-kertymä">
     <path d="M0 ${H}H${W}M0 ${H / 2}H${W}" class="flow-grid"/>${breaks}
     ${line(false, away.color)}${line(true, home.color)}
   </svg>
-  <div class="flow-periods"><span>1. erä</span><span>2. erä</span><span>3. erä</span></div>
+  <div class="flow-periods">${labels}</div>
+  <p class="page-footnote">Keltainen pallo = maali.</p>
 </section>`;
 }

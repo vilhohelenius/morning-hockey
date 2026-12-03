@@ -37,7 +37,7 @@ import {
   tiedWatchIds,
 } from "../_shared/xg";
 import { fetchGameWinProb, winProbInfoText, winProbStatRow, type GameWinProb } from "../_shared/winProb";
-import { renderGameScore, renderOnIceTable, renderXgShare } from "../_shared/playerReport";
+import { fetchGameScoreCounts, renderGameScore, renderOnIceTable, renderXgShare } from "../_shared/playerReport";
 import { fetchShotMap, renderShotMap, renderXgFlow, type Shot } from "../_shared/shotCharts";
 import { renderMatchTimeline } from "../_shared/matchTimeline";
 import { computeFormGuide, type FormGuideEntry } from "../_shared/formGuide";
@@ -390,6 +390,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   let playerXg: Awaited<ReturnType<typeof fetchGamePlayerXg>> = { ixg: new Map(), gsax: new Map(), xgfPct: new Map(), xgfPct5v5: new Map(), onice: new Map() };
 
   let shots: Shot[] = [];
+  let scoreCounts: Awaited<ReturnType<typeof fetchGameScoreCounts>> = null;
 
   if (game.is_finished || isLive(game)) {
     ({ box, fetchError } = await getBoxScore(db, game));
@@ -398,6 +399,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       const gameXg = await fetchGameTeamXg(db, game.game_id, game.away_abbrev, game.home_abbrev);
       playerXg = await fetchGamePlayerXg(db, game.game_id);
       shots = await fetchShotMap(db, game.game_id);
+      scoreCounts = await fetchGameScoreCounts(db, game.game_id);
       if (gameXg) xgRows = teamXgStatRows(gameXg.away, gameXg.home, true);
     }
   } else {
@@ -591,8 +593,8 @@ ${
 ${(() => {
   if (!shots.length) return "";
   const [awayColor, homeColor] = jerseyColors(game.away_abbrev, game.home_abbrev);
-  const away = { abbrev: game.away_abbrev, color: awayColor, skaters: box.awaySkaters };
-  const home = { abbrev: game.home_abbrev, color: homeColor, skaters: box.homeSkaters };
+  const away = { abbrev: game.away_abbrev, color: awayColor, logo: game.away_logo, skaters: box.awaySkaters };
+  const home = { abbrev: game.home_abbrev, color: homeColor, logo: game.home_logo, skaters: box.homeSkaters };
   const homeId = TEAM_IDS[game.home_abbrev];
   return `<div class="game-duo">${renderShotMap(shots, homeId, away, home)}${renderXgFlow(shots, homeId, away, home)}</div>`;
 })()}
@@ -629,7 +631,7 @@ ${(() => {
   const [awayColor, homeColor] = jerseyColors(game.away_abbrev, game.home_abbrev);
   const away = { abbrev: game.away_abbrev, color: awayColor, skaters: box.awaySkaters };
   const home = { abbrev: game.home_abbrev, color: homeColor, skaters: box.homeSkaters };
-  return `<div class="game-duo">${playerXg.onice.size ? renderXgShare(away, home, playerXg.onice) : ""}${renderGameScore(away, home)}</div>`;
+  return `<div class="game-duo">${playerXg.onice.size ? renderXgShare(away, home, playerXg.onice) : ""}${renderGameScore(away, home, scoreCounts)}</div>`;
 })()}`
         : ""
 }

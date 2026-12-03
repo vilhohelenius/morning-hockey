@@ -734,3 +734,5 @@ CREATE TABLE IF NOT EXISTS game_shot_maps (
     data TEXT NOT NULL -- JSON [[team_id, shooter_id, x, y, period, game_sec, xg, "g"|"s"|"m", skaters, opp_skaters], ...]
 );
 CREATE INDEX IF NOT EXISTS idx_onice_team_season ON skater_game_onice_xg (team_id, season);
+
+CREATE TABLE IF NOT EXISTS game_score_stats (game_id INTEGER PRIMARY KEY, data TEXT NOT NULL);

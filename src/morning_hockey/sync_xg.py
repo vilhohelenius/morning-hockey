@@ -19,6 +19,7 @@ import requests
 from .d1_sync import D1Client, query_game_ids, unprocessed_xg_game_ids, sync_onice_games, sync_team_xg_games, sync_xg_games
 from .nhl_api import NHLClient
 from .xg.compute import compute_game, compute_team_game
+from .xg.gamescore import game_score_counts
 from .winprob.inputs import compute_wp_inputs
 from .winprob.sync import sync_win_probabilities, sync_wp_inputs
 from .xg.onice import onice_game
@@ -111,24 +112,26 @@ def unprocessed_onice_games(d1: D1Client) -> list[int]:
     )
 
 
-def _checked_onice(client: NHLClient, game_id: int) -> list[dict]:
-    """On-ice rows from the first shift source whose TOI matches the boxscore;
-    [] if neither does, so a later run retries the game."""
-    play_by_play = client.play_by_play(game_id)
+def _checked_onice(client: NHLClient, game_id: int, play_by_play: dict | None = None) -> tuple[list[dict], list[dict]]:
+    """(on-ice rows, shifts) from the first shift source whose TOI matches the boxscore;
+    empty if neither does, so a later run retries the game."""
+    play_by_play = play_by_play or client.play_by_play(game_id)
     boxscore = client.boxscore(game_id)
-    rows = onice_game(play_by_play, client.shifts(game_id))
+    shifts = client.shifts(game_id)
+    rows = onice_game(play_by_play, shifts)
     if rows and toi_matches(rows, boxscore):
-        return rows
+        return rows, shifts
     try:
-        rows = onice_game(play_by_play, html_shifts(client, play_by_play))
+        shifts = html_shifts(client, play_by_play)
+        rows = onice_game(play_by_play, shifts)
     except (requests.HTTPError, KeyError) as error:
         print(f"{game_id}: HTML shift report unusable: {error!r}")
-        return []
+        return [], []
     if rows and toi_matches(rows, boxscore):
         print(f"{game_id}: used HTML shift report")
-        return rows
+        return rows, shifts
     print(f"{game_id}: no shift source matches the boxscore, not stored")
-    return []
+    return [], []
 
 
 def _process_onice(client: NHLClient, d1: D1Client, game_ids: list[int]) -> int:
@@ -136,7 +139,7 @@ def _process_onice(client: NHLClient, d1: D1Client, game_ids: list[int]) -> int:
     done = 0
     for index, game_id in enumerate(game_ids, 1):
         try:
-            game_rows = _checked_onice(client, game_id)
+            game_rows, _ = _checked_onice(client, game_id)
         except requests.HTTPError as error:
             print(f"Skipping {game_id}: {error}")
             continue
@@ -149,30 +152,43 @@ def _process_onice(client: NHLClient, d1: D1Client, game_ids: list[int]) -> int:
     return done
 
 
-def _sync_shot_maps(client: NHLClient, d1: D1Client) -> int:
-    """Fills game_shot_maps for current-season games that have xG but no shot list,
-    newest first, so a new season or this table's first run catches up by itself."""
+def _sync_game_extras(client: NHLClient, d1: D1Client) -> int:
+    """Shot map and Game Score counts for current-season games that lack them, newest
+    first. All xG tables are rewritten from the same play-by-play, so the game page's
+    numbers agree even if the NHL corrected the game after its first xG sync."""
     d1.execute("CREATE TABLE IF NOT EXISTS game_shot_maps (game_id INTEGER PRIMARY KEY, data TEXT NOT NULL)")
+    d1.execute("CREATE TABLE IF NOT EXISTS game_score_stats (game_id INTEGER PRIMARY KEY, data TEXT NOT NULL)")
     # team page's player map filters by team; without this it scans the whole season
     d1.execute("CREATE INDEX IF NOT EXISTS idx_onice_team_season ON skater_game_onice_xg (team_id, season)")
     game_ids = query_game_ids(
         d1,
         "SELECT DISTINCT game_id FROM team_game_xg WHERE season = (SELECT MAX(season) FROM team_game_xg) "
-        "AND game_id NOT IN (SELECT game_id FROM game_shot_maps) ORDER BY game_id DESC LIMIT ?",
+        "AND game_id NOT IN (SELECT game_id FROM game_score_stats) ORDER BY game_id DESC LIMIT ?",
         [_MAX_PER_RUN],
     )
     done = 0
     for game_id in game_ids:
         try:
-            shots = shot_map(client.play_by_play(game_id))
+            play_by_play = client.play_by_play(game_id)
+            onice, shifts = _checked_onice(client, game_id, play_by_play)
         except requests.HTTPError as error:
             print(f"Skipping {game_id}: {error}")
             continue
-        if shots:
-            d1.execute("INSERT OR REPLACE INTO game_shot_maps (game_id, data) VALUES (?, ?)",
-                       [game_id, json.dumps(shots, separators=(",", ":"))])
-            done += 1
+        shots = shot_map(play_by_play)
+        if not shots:
+            continue
+        skaters, goalies = compute_game(play_by_play)
+        _flush(d1, skaters, goalies, compute_team_game(play_by_play))
+        _store_json(d1, "game_shot_maps", game_id, shots)
+        if onice:  # without usable shifts there is no score; a later run retries
+            sync_onice_games(d1, onice)
+            _store_json(d1, "game_score_stats", game_id, game_score_counts(play_by_play, shifts))
+        done += 1
     return done
+
+
+def _store_json(d1: D1Client, table: str, game_id: int, data) -> None:
+    d1.execute(f"INSERT OR REPLACE INTO {table} (game_id, data) VALUES (?, ?)", [game_id, json.dumps(data, separators=(",", ":"))])
 
 
 def wp_input_games(d1: D1Client, season: int | None = None) -> list[int]:
@@ -233,9 +249,9 @@ def run() -> None:
     if not (args.backfill or args.backfill_teams):
         print(f"Synced on-ice xG for {_process_onice(NHLClient(), d1, unprocessed_onice_games(d1))} game(s) to D1.")
         try:
-            print(f"Synced shot maps for {_sync_shot_maps(NHLClient(), d1)} game(s) to D1.")
+            print(f"Synced shot maps and Game Score for {_sync_game_extras(NHLClient(), d1)} game(s) to D1.")
         except Exception as error:
-            print(f"Shot map step skipped: {error}")
+            print(f"Shot map / Game Score step skipped: {error}")
         try:  # no-op-safe: a missing table or data must not fail the digest run
             wp_done = _process_wp_inputs(NHLClient(), d1, wp_input_games(d1))
             print(f"Win probability: {sync_win_probabilities(d1, bool(done or wp_done))} upcoming game(s) predicted.")
