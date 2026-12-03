@@ -6409,11 +6409,10 @@ a.pf-s { color: inherit; text-decoration: none; }
 }
 
 /* Game report: player stats, on-ice xG share, Game Score */
-.player-view-picker { margin: 8px 0; }
+.player-view-picker { display: flex; gap: 6px; margin: 10px 0; }
 .game-duo { display: grid; gap: 14px; margin-top: 14px; }
 .game-duo > * { min-width: 0; margin: 0; }
 .game-card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
-.game-card-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
 .game-card .stats-table-wrap { margin-top: 8px; }
 .xgshare-plot { position: relative; height: 340px; margin: 24px 18px 18px 52px; border-left: 1px solid var(--border);
   background: linear-gradient(var(--border), var(--border)) center / 1px 100% no-repeat,
@@ -6444,4 +6443,4 @@ a.pf-s { color: inherit; text-decoration: none; }
 .flow-grid { fill: none; stroke: var(--border); }
 .flow-periods { display: flex; justify-content: space-around; font-size: 11px; opacity: .65; }
 .player-view-section.is-hidden, .xgshare-section.is-hidden, .gs-team-section.is-hidden, .hub-list-section.is-hidden { display: none; }
-.shotmap-player, .xgshare-highlight { background: var(--card-bg); color: inherit; border: 1px solid var(--border); border-radius: 99px; padding: 6px 10px; font: inherit; font-size: .8rem; max-width: 100%; }
+.shotmap-player { background: var(--card-bg); color: inherit; border: 1px solid var(--border); border-radius: 99px; padding: 6px 10px; font: inherit; font-size: .8rem; max-width: 100%; }

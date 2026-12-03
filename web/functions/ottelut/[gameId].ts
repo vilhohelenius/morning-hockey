@@ -604,9 +604,9 @@ ${(() => {
 ${
   playerXg.onice.size
     ? `
-<div class="player-view-picker toggle-group">
-  <button type="button" class="toggle-segment active" data-pview="own">Yksilö</button>
-  <button type="button" class="toggle-segment" data-pview="onice">Kentällä</button>
+<div class="player-view-picker">
+  <button type="button" class="day-pill active" data-pview="own">Perustilastot</button>
+  <button type="button" class="day-pill" data-pview="onice">xG kentällä</button>
 </div>`
     : ""
 }
@@ -619,7 +619,7 @@ ${(["away", "home"] as const)
   <section>
     <h3 class="section-title"><img src="${escapeHtml(game[`${side}_logo`])}" alt="" class="nav-icon">${escapeHtml(game[`${side}_name`])}</h3>
     <div class="player-view-section" data-pview="own">${renderSkaterTable(skaters, { ixg: playerXg.ixg, xgfPct: new Map(), xgfPct5v5: new Map() })}</div>
-    ${playerXg.onice.size ? `<div class="player-view-section is-hidden" data-pview="onice">${renderOnIceTable(skaters, playerXg.onice)}</div>` : ""}
+    ${playerXg.onice.size ? `<div class="player-view-section is-hidden" data-pview="onice"><p class="page-footnote">Odotetut maalit puolesta (xGF) ja vastaan (xGA) pelaajan ollessa jäällä.</p>${renderOnIceTable(skaters, playerXg.onice)}</div>` : ""}
     ${goalies.length ? renderGoalieTable(goalies, playerXg.gsax) : ""}
   </section>
 </div>`;

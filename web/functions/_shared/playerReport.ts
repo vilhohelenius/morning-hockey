@@ -56,7 +56,7 @@ export function renderXgShare(away: Side, home: Side, onice: Map<number, OnIce>)
       // Neighbours in value are spread apart horizontally so headshots overlap less.
       const x = left + (((i * 7) % list.length) + 0.5) * (50 / list.length);
       const title = `${p.name} · ${v.toFixed(0)} %`;
-      return `<a class="xgshare-dot" data-player="${p.player_id}" href="/pelaajat/${p.player_id}" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}" style="left:${x.toFixed(1)}%;top:${(100 - v).toFixed(1)}%;border-color:${side.color}"><img src="${escapeHtml(p.headshot)}" alt="" loading="lazy"></a>`;
+      return `<a class="xgshare-dot" data-player="${p.player_id}" href="/pelaajat/${p.player_id}" data-name="${escapeHtml(title)}" aria-label="${escapeHtml(title)}" style="left:${x.toFixed(1)}%;top:${(100 - v).toFixed(1)}%;border-color:${side.color}"><img src="${escapeHtml(p.headshot)}" alt="" loading="lazy"></a>`;
     }).join("");
   };
   const plot = (five: boolean) => `
@@ -66,20 +66,15 @@ export function renderXgShare(away: Side, home: Side, onice: Map<number, OnIce>)
         ${dots(away, 0, five)}${dots(home, 50, five)}
       </div>
     </div>`;
-  const options = [away, home]
-    .flatMap((s) => s.skaters.filter((p) => onice.has(p.player_id)).map((p) => `<option value="${p.player_id}">${escapeHtml(p.name)} (${escapeHtml(s.abbrev)})</option>`))
-    .join("");
   return `
 <section class="game-card">
   <h2 class="section-title">xG-osuus kentällä</h2>
-  <div class="game-card-controls">
     <div class="xgshare-picker toggle-group">
       <button type="button" class="toggle-segment active" data-strength="5v5">5v5</button>
       <button type="button" class="toggle-segment" data-strength="all">Kaikki</button>
     </div>
-    <select class="xgshare-highlight" aria-label="Korosta pelaaja"><option value="">Korosta pelaaja</option>${options}</select>
-  </div>
   ${plot(true)}${plot(false)}
+  <p class="page-footnote">Napauta kuvaa nähdäksesi pelaajan.</p>
   <div class="xgshare-teams"><span>${escapeHtml(away.abbrev)}</span><span>${escapeHtml(home.abbrev)}</span></div>
 </section>`;
 }

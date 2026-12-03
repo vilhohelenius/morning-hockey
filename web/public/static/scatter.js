@@ -6,6 +6,7 @@
     var plot = root.querySelector(".scatter-plot");
     var teams = root.dataset.kind === "teams";
     var open = null;
+    var picked = null; // index of the tapped point; the others are dimmed
 
     function value(name) {
       var el = root.querySelector('[data-filter="' + name + '"]');
@@ -51,9 +52,10 @@
       [["Avoin peli", "tl"], ["Hyvä", "tr"], ["Heikko", "bl"], ["Tiivis", "br"]].forEach(function (q) {
         plot.appendChild(el("span", "scatter-quadrant " + q[1], q[0]));
       });
-      var hl = value("highlight");
+      if (!shown.some(function (d) { return d.i === picked; })) picked = null;
       shown.forEach(function (d) {
-        var dot = el("button", "scatter-dot" + (hl && d.i !== hl ? " is-dim" : "") + (d.i === hl ? " is-highlight" : ""));
+        var dot = el("button", "scatter-dot");
+        dot.dataset.i = d.i;
         dot.type = "button";
         dot.setAttribute("aria-label", d.p.label);
         // x reversed: fewer xG against = further right
@@ -68,10 +70,21 @@
         dot.appendChild(img);
         dot.addEventListener("click", function (event) {
           event.stopPropagation();
-          show(d, left, top);
+          picked = picked === d.i ? null : d.i;
+          mark();
+          if (picked) show(d, left, top);
         });
         plot.appendChild(dot);
-        if (d.i === hl) show(d, left, top);
+        if (d.i === picked) show(d, left, top);
+      });
+      mark();
+    }
+
+    function mark() {
+      if (open && !picked) open.remove();
+      plot.querySelectorAll(".scatter-dot").forEach(function (dot) {
+        dot.classList.toggle("is-dim", picked !== null && dot.dataset.i !== picked);
+        dot.classList.toggle("is-highlight", dot.dataset.i === picked);
       });
     }
 
@@ -91,7 +104,9 @@
     }
 
     plot.addEventListener("click", function (event) {
-      if (open && !open.contains(event.target)) open.remove();
+      if (open && open.contains(event.target)) return;
+      picked = null;
+      mark();
     });
     root.querySelectorAll("select").forEach(function (s) { s.addEventListener("change", draw); });
     draw();

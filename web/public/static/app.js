@@ -91,7 +91,7 @@
     });
   });
   wirePillToggle(".roster-team-picker", ".roster-team-section", "team", ".toggle-segment");
-  wirePillToggle(".player-view-picker", ".player-view-section", "pview", ".toggle-segment");
+  wirePillToggle(".player-view-picker", ".player-view-section", "pview");
   wirePillToggle(".xgshare-picker", ".xgshare-section", "strength", ".toggle-segment");
   wirePillToggle(".gs-team-picker", ".gs-team-section", "team", ".toggle-segment");
   document.querySelectorAll(".shotmap").forEach(function (map) {
@@ -121,12 +121,35 @@
     });
     player.addEventListener("change", apply);
   });
-  document.querySelectorAll(".xgshare-highlight").forEach(function (select) {
-    select.addEventListener("change", function () {
-      document.querySelectorAll(".xgshare-dot").forEach(function (dot) {
-        dot.classList.toggle("is-dimmed", !!select.value && dot.dataset.player !== select.value);
-        dot.classList.toggle("is-picked", dot.dataset.player === select.value);
+  // xG share chart: tapping a headshot highlights it and shows the name;
+  // tapping it again or the empty plot clears.
+  document.querySelectorAll(".xgshare-plot").forEach(function (plot) {
+    var picked = null;
+    plot.addEventListener("click", function (event) {
+      var tip = plot.querySelector(".scatter-tip");
+      if (tip && tip.contains(event.target)) return;
+      if (tip) tip.remove();
+      var dot = event.target.closest(".xgshare-dot");
+      if (dot) event.preventDefault();
+      picked = dot === picked ? null : dot;
+      plot.querySelectorAll(".xgshare-dot").forEach(function (d) {
+        d.classList.toggle("is-dimmed", !!picked && d !== picked);
+        d.classList.toggle("is-picked", d === picked);
       });
+      if (!picked) return;
+      var left = parseFloat(picked.style.left), top = parseFloat(picked.style.top);
+      tip = document.createElement("a");
+      tip.className = "scatter-tip";
+      tip.href = picked.href;
+      var name = document.createElement("strong");
+      name.textContent = picked.dataset.name;
+      var link = document.createElement("span");
+      link.className = "scatter-tip-link";
+      link.textContent = "Pelaajan sivu →";
+      tip.append(name, link);
+      tip.style[left > 50 ? "right" : "left"] = (left > 50 ? 100 - left : left) + "%";
+      tip.style[top > 60 ? "bottom" : "top"] = (top > 60 ? 100 - top + 6 : top + 6) + "%";
+      plot.appendChild(tip);
     });
   });
 

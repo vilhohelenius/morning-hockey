@@ -19,13 +19,11 @@ const select = (name: string, options: [string, string][]) =>
 
 export function renderScatter(kind: "teams" | "players", points: ScatterPoint[], league?: number[]): string {
   if (!points.length) return `<p class="empty-note">Ei vielä xG-dataa.</p>`;
-  const highlight: [string, string][] = [["", kind === "teams" ? "Korosta joukkue" : "Korosta pelaaja"], ...points.map((p, i): [string, string] => [String(i), p.label]).sort((a, b) => a[1].localeCompare(b[1], "fi"))];
   const filters = [
     select("strength", [["5v5", "5v5"], ["all", "Kaikki tilanteet"]]),
     ...(kind === "teams"
       ? [select("mode", [["60", "Per 60 min"], ["total", "Yhteensä"]]), select("range", [["0", "Koko kausi"], ["10", "Viimeiset 10 ottelua"]])]
       : [select("pos", [["", "Kaikki pelaajat"], ["F", "Hyökkääjät"], ["D", "Puolustajat"]]), select("min", [["100", "Väh. 100 min"], ["0", "Kaikki minuutit"], ["300", "Väh. 300 min"]])]),
-    select("highlight", highlight),
   ].join("");
   const data = JSON.stringify({ points, league }).replace(/<\//g, "<\\/");
   return `<div class="scatter" data-kind="${kind}">
