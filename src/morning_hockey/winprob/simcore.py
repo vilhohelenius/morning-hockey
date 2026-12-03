@@ -57,7 +57,8 @@ def _series(key, a, b, sw, rng, seeded=False):
 def simulate(base, home_idx, away_idx, cum, divs, confs, sims, rng, chunk=5000, sw=None):
     """base: (4, N) current points, RW, ROW, wins. divs/confs: name -> team indexes.
     sw: optional (N, N) series win matrix (sw[i, j] = i wins a series against j with home ice) -> also plays the playoffs.
-    Returns playoffs/division/presidents/cup shares, advance (3, N: won round 1 / round 2 / conference final) and pts (sims, N)."""
+    Returns playoffs/division/presidents/cup shares, advance (3, N: won round 1 / round 2 / conference final), opponents (4, N, N: share of sims where i meets j
+    in round r + 1) and pts (sims, N)."""
     N, G = base.shape[1], len(home_idx)
     Hm, Am = np.zeros((G, N), np.float32), np.zeros((G, N), np.float32)
     Hm[np.arange(G), home_idx] = 1; Am[np.arange(G), away_idx] = 1
@@ -65,7 +66,14 @@ def simulate(base, home_idx, away_idx, cum, divs, confs, sims, rng, chunk=5000, 
     playoffs, divwin, presidents, cup = np.zeros(N), np.zeros(N), np.zeros(N), np.zeros(N)
     adv = np.zeros((3, N))  # teams that won round 1 / round 2 / the conference final
     pts_all = np.zeros((sims, N), np.float32)
+    meet = np.zeros((4, N * N))
     done = 0
+
+    def play(rnd, a, b, key, seeded=False):
+        for x, y in ((a, b), (b, a)):
+            meet[rnd] += np.bincount(x * N + y, minlength=N * N)
+        return _series(key, a, b, sw, rng, seeded)
+
     while done < sims:
         S = min(chunk, sims - done)
         o = (rng.random((S, G), dtype=np.float32)[:, :, None] > cum32).sum(2) if G else np.zeros((S, 0), int)
@@ -92,14 +100,15 @@ def simulate(base, home_idx, away_idx, cum, divs, confs, sims, rng, chunk=5000, 
                 x_strong = key[r, x[:, 0]] >= key[r, y[:, 0]]
                 s, w = np.where(x_strong[:, None], x, y), np.where(x_strong[:, None], y, x)
                 wc = wild[cname]
-                a, b = _series(key, s[:, 0], wc[:, 1], sw, rng, True), _series(key, s[:, 1], s[:, 2], sw, rng, True)
-                c, d = _series(key, w[:, 0], wc[:, 0], sw, rng, True), _series(key, w[:, 1], w[:, 2], sw, rng, True)
-                e, f = _series(key, a, b, sw, rng), _series(key, c, d, sw, rng)
-                champs.append(_series(key, e, f, sw, rng))
+                a, b = play(0, s[:, 0], wc[:, 1], key, True), play(0, s[:, 1], s[:, 2], key, True)
+                c, d = play(0, w[:, 0], wc[:, 0], key, True), play(0, w[:, 1], w[:, 2], key, True)
+                e, f = play(1, a, b, key), play(1, c, d, key)
+                champs.append(play(2, e, f, key))
                 for k, won in enumerate((np.concatenate([a, b, c, d]), np.concatenate([e, f]), champs[-1])):
                     adv[k] += np.bincount(won, minlength=N)
-            cup += np.bincount(_series(key, champs[0], champs[1], sw, rng), minlength=N)
+            cup += np.bincount(play(3, champs[0], champs[1], key), minlength=N)
         presidents += np.bincount(key.argmax(1), minlength=N)
         pts_all[done:done + S] = tot[0]
         done += S
-    return {"playoffs": playoffs / sims, "division": divwin / sims, "presidents": presidents / sims, "cup": cup / sims, "advance": adv / sims, "pts": pts_all}
+    return {"playoffs": playoffs / sims, "division": divwin / sims, "presidents": presidents / sims, "cup": cup / sims, "advance": adv / sims,
+            "opponents": meet.reshape(4, N, N) / sims, "pts": pts_all}

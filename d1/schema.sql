@@ -640,6 +640,18 @@ CREATE TABLE IF NOT EXISTS season_sim (
     PRIMARY KEY (season, as_of, abbrev)
 );
 
+-- Playoff opponent odds from the latest simulation only: p = share of all
+-- simulations where abbrev meets opponent in that round (rows below 0.005 left out).
+CREATE TABLE IF NOT EXISTS season_sim_opponents (
+    season INTEGER NOT NULL,
+    as_of TEXT NOT NULL,
+    abbrev TEXT NOT NULL,
+    round INTEGER NOT NULL,
+    opponent TEXT NOT NULL,
+    p REAL NOT NULL,
+    PRIMARY KEY (season, abbrev, round, opponent)
+);
+
 -- Hash of the last successful write per slow-tier section (sync_if_changed in
 -- d1_sync.py), so an unchanged section isn't deleted and reinserted.
 CREATE TABLE IF NOT EXISTS sync_state (

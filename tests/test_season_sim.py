@@ -36,6 +36,18 @@ def test_simulation_totals_and_ordering():
     assert rows["BOS"]["p_playoffs"] >= rows["TOR"]["p_playoffs"]
 
 
+def test_opponent_odds_match_round_odds():
+    opponents = []
+    rows = simulate_season([], _schedule(), DIVISIONS, TODAY, sims=2000, opponents=opponents)
+    for r in rows:
+        for rnd, key in enumerate(("p_playoffs", "p_round2", "p_conf_final", "p_final"), 1):
+            ps = [o["p"] for o in opponents if o["abbrev"] == r["abbrev"] and o["round"] == rnd]
+            dropped = 0.005 * (31 - len(ps)) + 0.002  # left-out rows and rounding
+            assert -0.002 <= r[key] - sum(ps) <= dropped
+    first = {(o["abbrev"], o["opponent"], o["round"]): o["p"] for o in opponents}
+    assert all(first[(b, a, rnd)] == p for (a, b, rnd), p in first.items())
+
+
 def test_fetch_schedule_reads_scores_and_states():
     class Fake:
         def club_schedule_season(self, abbrev):

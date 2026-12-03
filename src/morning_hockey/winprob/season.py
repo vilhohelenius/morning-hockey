@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
-from ..d1_sync import D1Client, _insert_rows
+from ..d1_sync import D1Client, _insert_rows, sync_if_changed
 from ..nhl_api import NHLClient
 from .model import MODEL, WinProbState
 from .simcore import outcome_cum, series_win, shrink, simulate
@@ -23,6 +23,8 @@ _COLUMNS = [
     "p_playoffs", "p_division", "p_presidents", "p_cup",
     "p_round2", "p_conf_final", "p_final", "power",
 ]
+_OPPONENT_COLUMNS = ["season", "as_of", "abbrev", "round", "opponent", "p"]
+MIN_OPPONENT_P = 0.005  # rarer playoff matchups are not stored (D1 writes)
 
 
 def fetch_schedule(client: NHLClient, abbrevs: list[str]) -> list[dict]:
@@ -67,8 +69,10 @@ def power_scores(state: WinProbState, abbrevs: list[str], season: int, day: dt.d
 
 
 def simulate_season(history: list[dict], schedule: list[dict], divisions: dict[str, tuple[str, str]], today: dt.date,
-                    sims: int = SIMS, horizon: float = HORIZON_DAYS, seed: int = 1) -> list[dict]:
-    """season_sim rows. divisions: abbrev -> (conference, division)."""
+                    sims: int = SIMS, horizon: float = HORIZON_DAYS, seed: int = 1,
+                    opponents: list[dict] | None = None) -> list[dict]:
+    """season_sim rows. divisions: abbrev -> (conference, division). Appends
+    season_sim_opponents rows to `opponents` when given."""
     abbrevs = sorted(divisions)
     idx = {a: i for i, a in enumerate(abbrevs)}
     season = schedule[0]["season"]
@@ -115,6 +119,13 @@ def simulate_season(history: list[dict], schedule: list[dict], divisions: dict[s
                    outcome_cum(p, ot_rate, so_share), divs, confs, sims, np.random.default_rng(seed), sw=sw)
     pts = sim["pts"]
     power = power_scores(state, abbrevs, season, today)
+    if opponents is not None:
+        meet = sim["opponents"]
+        opponents.extend(
+            {"season": season, "as_of": today.isoformat(), "abbrev": abbrevs[i], "round": int(r) + 1,
+             "opponent": abbrevs[j], "p": round(float(meet[r, i, j]), 4)}
+            for r, i, j in zip(*np.nonzero(meet >= MIN_OPPONENT_P))
+        )
     return [
         {"season": season, "as_of": today.isoformat(), "abbrev": a, "games_played": int(gp[i]), "points": int(base[0, i]),
          "exp_points": round(float(pts[:, i].mean()), 1), "points_p10": float(np.percentile(pts[:, i], 10)),
@@ -140,6 +151,15 @@ def sync_season_sim(d1: D1Client, client: NHLClient) -> int:
     if not history:
         return 0
     today = dt.datetime.now(ZoneInfo("America/New_York")).date()
-    rows = simulate_season(history, schedule, divisions, today)
+    opponents: list[dict] = []
+    rows = simulate_season(history, schedule, divisions, today, opponents=opponents)
     _insert_rows(d1, "season_sim", _COLUMNS, rows)
+
+    def write_opponents() -> int:  # latest run only
+        d1.execute("DELETE FROM season_sim_opponents")
+        _insert_rows(d1, "season_sim_opponents", _OPPONENT_COLUMNS, opponents)
+        return len(opponents)
+
+    written = sync_if_changed(d1, "season_sim_opponents", opponents, write_opponents)
+    print(f"Playoff opponents: {'unchanged, skipped' if written is None else f'{written} row(s) written'}.")
     return len(rows)
