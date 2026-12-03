@@ -6353,5 +6353,5 @@ a.pf-s { color: inherit; text-decoration: none; }
 .enn-side small { font-size: 0.85rem; font-weight: 700; }
 .enn-when { display: flex; flex-direction: column; }
 .enn-when small { color: var(--muted); font-size: 0.65rem; }
-.enn-game b[style] { background: color-mix(in srgb, hsl(var(--h) 75% 42%) 35%, var(--card-bg)); border-radius: 6px; padding: 6px 0; font-size: 0.85rem; }
+.enn-game b[style] { background: color-mix(in srgb, hsl(var(--h) 95% 50%) 38%, var(--card-bg)); border-radius: 6px; padding: 6px 0; font-size: 0.85rem; }
 .enn-game > small { color: var(--muted); font-size: 0.7rem; font-weight: 700; }

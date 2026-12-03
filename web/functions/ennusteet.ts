@@ -404,8 +404,8 @@ function gameCard(ctx: Ctx, rows: Map<string, GameRow>): string {
   if (!home || !away || !ctx.rows.has(g.home) || !ctx.rows.has(g.away)) return "";
   const cell = (row: GameRow, team: string, i: number) => {
     const p = outcomes(row, team)[i];
-    // Colour follows the odds themselves (red 0 % -> amber -> green 100 %), not the result.
-    return `<b style="--h:${Math.round(p * 120)}">${odds(ctx, team, p, "playoffs")}%</b>`;
+    // Colour follows the odds themselves (red 0 % -> yellow 50 % -> green 100 %), not the result.
+    return `<b style="--h:${Math.round(p < 0.5 ? p * 104 : 52 + (p - 0.5) * 166)}">${odds(ctx, team, p, "playoffs")}%</b>`;
   };
   const lines = ["Voitto", "JA/VL-tappio", "Tappio"].map((label, i) => `${cell(away, g.away, i)}<small>${label}</small>${cell(home, g.home, i)}`).join("");
   return `<div class="enn-card enn-game" style="--away:${color(g.away)};--home:${color(g.home)}">${side(ctx, g.away)}<div class="enn-when"><b>${startTime(g.start_utc)}</b><small>panos ${Math.round(swing(home, away) * 100)} %-yks.</small></div>${side(ctx, g.home)}${lines}</div>`;
