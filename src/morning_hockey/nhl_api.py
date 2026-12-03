@@ -93,6 +93,11 @@ class NHLClient:
         url = f"{STATS_BASE_URL}/shiftcharts"
         return self._request(url, params={"cayenneExp": f"gameId={game_id}"}).json()["data"]
 
+    def toi_report(self, season: int, game_id: int, prefix: str) -> str:
+        """Official HTML time-on-ice report, prefix TV (visitor) or TH (home)."""
+        url = f"https://www.nhl.com/scores/htmlreports/{season}/{prefix}{game_id % 1_000_000:06d}.HTM"
+        return self._request(url).text
+
     def scoreboard(self, date: str = "now") -> dict:
         """Scores for a given date (YYYY-MM-DD) or the current slate ("now")."""
         return self._get(f"/score/{date}")

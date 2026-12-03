@@ -21,6 +21,7 @@ from .xg.compute import compute_game, compute_team_game
 from .winprob.inputs import compute_wp_inputs
 from .winprob.sync import sync_win_probabilities, sync_wp_inputs
 from .xg.onice import onice_game
+from .xg.shift_source import html_shifts, toi_matches
 
 _FINISHED_STATES = {"OFF", "FINAL"}
 # Upper bound on regular-season game numbers: 32 teams x 84 games / 2 from 2026-27
@@ -108,12 +109,32 @@ def unprocessed_onice_games(d1: D1Client) -> list[int]:
     )
 
 
+def _checked_onice(client: NHLClient, game_id: int) -> list[dict]:
+    """On-ice rows from the first shift source whose TOI matches the boxscore;
+    [] if neither does, so a later run retries the game."""
+    play_by_play = client.play_by_play(game_id)
+    boxscore = client.boxscore(game_id)
+    rows = onice_game(play_by_play, client.shifts(game_id))
+    if rows and toi_matches(rows, boxscore):
+        return rows
+    try:
+        rows = onice_game(play_by_play, html_shifts(client, play_by_play))
+    except (requests.HTTPError, KeyError) as error:
+        print(f"{game_id}: HTML shift report unusable: {error!r}")
+        return []
+    if rows and toi_matches(rows, boxscore):
+        print(f"{game_id}: used HTML shift report")
+        return rows
+    print(f"{game_id}: no shift source matches the boxscore, not stored")
+    return []
+
+
 def _process_onice(client: NHLClient, d1: D1Client, game_ids: list[int]) -> int:
     rows: list[dict] = []
     done = 0
     for index, game_id in enumerate(game_ids, 1):
         try:
-            game_rows = onice_game(client.play_by_play(game_id), client.shifts(game_id))
+            game_rows = _checked_onice(client, game_id)
         except requests.HTTPError as error:
             print(f"Skipping {game_id}: {error}")
             continue

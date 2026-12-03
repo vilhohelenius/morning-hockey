@@ -3,6 +3,7 @@ import pathlib
 
 from morning_hockey.xg.compute import shot_probabilities
 from morning_hockey.xg.onice import onice_game
+from morning_hockey.xg.shift_source import html_shifts, toi_matches
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 PBP = json.loads((FIXTURES / "pbp_2024020001.json").read_text())
@@ -68,3 +69,15 @@ def test_shot_belongs_to_player_leaving_at_that_second():
         onice.shot_probabilities = original
     assert rows[1]["xgf"] == 0.25 and rows[3]["xgf"] == 0.25 and rows[2]["xgf"] == 0
     assert rows[1]["toi_sec"] == 10
+
+
+def test_html_report_fallback_matches_boxscore():
+    class Client:
+        def toi_report(self, season, game_id, prefix):
+            return (FIXTURES / f"{prefix}020001.htm").read_text(errors="replace")
+
+    rows = onice_game(PBP, html_shifts(Client(), PBP))
+    box = {"playerByGameStats": {"awayTeam": {"forwards": [{"playerId": p, "toi": t} for p, t in BOX_TOI.items()], "defense": []},
+                                 "homeTeam": {"forwards": [], "defense": []}}}
+    assert toi_matches(rows, box)
+    assert not toi_matches(rows[1:], box)
