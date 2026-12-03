@@ -61,7 +61,9 @@ export function renderShotMap(shots: Shot[], homeId: number, away: Side, home: S
 </section>`;
 }
 
-export function renderXgFlow(shots: Shot[], homeId: number, away: Side, home: Side): string {
+// `totals` is the stored team xG shown in the game stats; the shot list's own sum
+// can differ by 0.01 because each shot is rounded to 3 decimals.
+export function renderXgFlow(shots: Shot[], homeId: number, away: Side, home: Side, totals: { away: number; home: number } | null): string {
   const W = 330, H = 140;
   const end = Math.max(3600, ...shots.map((s) => s[5]));
   const ordered = [...shots].sort((a, b) => a[5] - b[5]);
@@ -82,7 +84,7 @@ export function renderXgFlow(shots: Shot[], homeId: number, away: Side, home: Si
   const breaks = [1200, 2400, ...(end > 3600 ? [3600] : [])].map((s) => `<path d="M${x(s)} 0V${H}" class="flow-grid" stroke-dasharray="3 3"/>`).join("");
   const team = (side: Side, isHome: boolean) => `
     <div class="flow-team${isHome ? " is-home" : ""}" style="border-color:${side.color}">
-      <img src="${escapeHtml(side.logo)}" alt=""><span>${escapeHtml(side.abbrev)}</span><strong>${total(isHome).toFixed(2)}</strong>
+      <img src="${escapeHtml(side.logo)}" alt=""><span>${escapeHtml(side.abbrev)}</span><strong>${(totals ? totals[isHome ? "home" : "away"] : total(isHome)).toFixed(2)}</strong>
     </div>`;
   // Labels sized by period length so they stay under their part of the chart.
   const labels = ["1. erä", "2. erä", "3. erä", ...(end > 3600 ? ["JA"] : [])]

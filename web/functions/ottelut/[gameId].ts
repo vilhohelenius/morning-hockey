@@ -390,6 +390,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   let playerXg: Awaited<ReturnType<typeof fetchGamePlayerXg>> = { ixg: new Map(), gsax: new Map(), xgfPct: new Map(), xgfPct5v5: new Map(), onice: new Map() };
 
   let shots: Shot[] = [];
+  let xgTotals: { away: number; home: number } | null = null;
   let scoreCounts: Awaited<ReturnType<typeof fetchGameScoreCounts>> = null;
 
   if (game.is_finished || isLive(game)) {
@@ -400,7 +401,10 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       playerXg = await fetchGamePlayerXg(db, game.game_id);
       shots = await fetchShotMap(db, game.game_id);
       scoreCounts = await fetchGameScoreCounts(db, game.game_id);
-      if (gameXg) xgRows = teamXgStatRows(gameXg.away, gameXg.home, true);
+      if (gameXg) {
+        xgRows = teamXgStatRows(gameXg.away, gameXg.home, true);
+        xgTotals = { away: gameXg.away.xgf, home: gameXg.home.xgf };
+      }
     }
   } else {
     winProb = await fetchGameWinProb(db, game.game_id);
@@ -596,7 +600,7 @@ ${(() => {
   const away = { abbrev: game.away_abbrev, color: awayColor, logo: game.away_logo, skaters: box.awaySkaters };
   const home = { abbrev: game.home_abbrev, color: homeColor, logo: game.home_logo, skaters: box.homeSkaters };
   const homeId = TEAM_IDS[game.home_abbrev];
-  return `<div class="game-duo">${renderShotMap(shots, homeId, away, home)}${renderXgFlow(shots, homeId, away, home)}</div>`;
+  return `<div class="game-duo">${renderShotMap(shots, homeId, away, home)}${renderXgFlow(shots, homeId, away, home, xgTotals)}</div>`;
 })()}
 <h2 class="section-title">Pelaajatilastot</h2>
 <div class="roster-team-picker toggle-group">
