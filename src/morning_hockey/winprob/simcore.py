@@ -54,9 +54,11 @@ def _series(key, a, b, sw, rng, seeded=False):
     return np.where(rng.random(len(a)) < sw[hi, lo], hi, lo)
 
 
-def simulate(base, home_idx, away_idx, cum, divs, confs, sims, rng, chunk=5000, sw=None):
+def simulate(base, home_idx, away_idx, cum, divs, confs, sims, rng, chunk=5000, sw=None, watch=()):
     """base: (4, N) current points, RW, ROW, wins. divs/confs: name -> team indexes.
     sw: optional (N, N) series win matrix (sw[i, j] = i wins a series against j with home ice) -> also plays the playoffs.
+    watch: game indexes (tonight) -> also returns "watch": n (W, 4) and hits (W, 4, N), the sims per result of that game
+    (home regulation win, home OT/SO win, away OT/SO win, away regulation win) and how often each team made the playoffs in them.
     Returns playoffs/division/presidents/cup shares, advance (3, N: won round 1 / round 2 / conference final), opponents (4, N, N: share of sims where i meets j
     in round r + 1) and pts (sims, N)."""
     N, G = base.shape[1], len(home_idx)
@@ -67,6 +69,7 @@ def simulate(base, home_idx, away_idx, cum, divs, confs, sims, rng, chunk=5000, 
     adv = np.zeros((3, N))  # teams that won round 1 / round 2 / the conference final
     pts_all = np.zeros((sims, N), np.float32)
     meet = np.zeros((4, N * N))
+    watch_n, watch_hits = np.zeros((len(watch), 4)), np.zeros((len(watch), 4, N))
     done = 0
 
     def play(rnd, a, b, key, seeded=False):
@@ -92,6 +95,11 @@ def simulate(base, home_idx, away_idx, cum, divs, confs, sims, rng, chunk=5000, 
             np.put_along_axis(q_, m[rk[:, :2]], True, 1)
             wild[name] = m[rk[:, :2]]
         playoffs += q_.sum(0)
+        for w, g in enumerate(watch):
+            for k, classes in enumerate(((0,), (1, 2), (3, 4), (5,))):
+                mask = np.isin(o[:, g], classes)
+                watch_n[w, k] += mask.sum()
+                watch_hits[w, k] += q_[mask].sum(0)
         if sw is not None:
             champs = []
             for cname, cm in confs.items():
@@ -111,4 +119,5 @@ def simulate(base, home_idx, away_idx, cum, divs, confs, sims, rng, chunk=5000, 
         pts_all[done:done + S] = tot[0]
         done += S
     return {"playoffs": playoffs / sims, "division": divwin / sims, "presidents": presidents / sims, "cup": cup / sims, "advance": adv / sims,
-            "opponents": meet.reshape(4, N, N) / sims, "pts": pts_all}
+            "opponents": meet.reshape(4, N, N) / sims, "pts": pts_all,
+            "watch": (watch_n, watch_hits)}

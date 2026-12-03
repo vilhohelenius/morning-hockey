@@ -24,6 +24,14 @@ _COLUMNS = [
     "p_round2", "p_conf_final", "p_final", "power",
 ]
 _OPPONENT_COLUMNS = ["season", "as_of", "abbrev", "round", "opponent", "p"]
+# Playoff odds of every team conditional on the result of each of today's games.
+_GAME_COLUMNS = ["season", "as_of", "game_id", "game_date", "start_utc", "home", "away", "abbrev",
+                 "p_home_win", "p_away_win", "p_hreg", "p_hot", "p_aot", "p_areg"]
+_GAMES_TABLE = """CREATE TABLE IF NOT EXISTS season_sim_games (
+    season INTEGER NOT NULL, as_of TEXT NOT NULL, game_id INTEGER NOT NULL, game_date TEXT NOT NULL,
+    start_utc TEXT NOT NULL, home TEXT NOT NULL, away TEXT NOT NULL, abbrev TEXT NOT NULL,
+    p_home_win REAL NOT NULL, p_away_win REAL NOT NULL, p_hreg REAL NOT NULL, p_hot REAL NOT NULL,
+    p_aot REAL NOT NULL, p_areg REAL NOT NULL, PRIMARY KEY (season, game_id, abbrev))"""
 MIN_OPPONENT_P = 0.005  # rarer playoff matchups are not stored (D1 writes)
 
 
@@ -34,7 +42,7 @@ def fetch_schedule(client: NHLClient, abbrevs: list[str]) -> list[dict]:
         for g in client.club_schedule_season(abbrev)["games"]:
             if g["gameType"] == 2:
                 games[g["id"]] = {
-                    "id": g["id"], "season": g["season"], "date": g["gameDate"],
+                    "id": g["id"], "season": g["season"], "start": g.get("startTimeUTC", ""), "date": g["gameDate"],
                     "home": g["homeTeam"]["abbrev"], "away": g["awayTeam"]["abbrev"],
                     "home_score": g["homeTeam"].get("score", 0), "away_score": g["awayTeam"].get("score", 0),
                     "finished": g["gameState"] in _FINISHED,
@@ -70,9 +78,10 @@ def power_scores(state: WinProbState, abbrevs: list[str], season: int, day: dt.d
 
 def simulate_season(history: list[dict], schedule: list[dict], divisions: dict[str, tuple[str, str]], today: dt.date,
                     sims: int = SIMS, horizon: float = HORIZON_DAYS, seed: int = 1,
-                    opponents: list[dict] | None = None) -> list[dict]:
+                    opponents: list[dict] | None = None, games: list[dict] | None = None) -> list[dict]:
     """season_sim rows. divisions: abbrev -> (conference, division). Appends
-    season_sim_opponents rows to `opponents` when given."""
+    season_sim_opponents rows to `opponents` and season_sim_games rows (today's
+    unplayed games) to `games` when given."""
     abbrevs = sorted(divisions)
     idx = {a: i for i, a in enumerate(abbrevs)}
     season = schedule[0]["season"]
@@ -115,8 +124,9 @@ def simulate_season(history: list[dict], schedule: list[dict], divisions: dict[s
         confs.setdefault(conf, []).append(idx[a])
     playoffs_start = dt.date.fromisoformat(schedule[-1]["date"]) + dt.timedelta(days=14)  # ponytail: rough playoff date
     sw = series_matrix(state, abbrevs, season, today, max((playoffs_start - today).days, 0), horizon)
+    tonight = [k for k, g in enumerate(rem) if g["date"] == today.isoformat()] if games is not None else []
     sim = simulate(base, np.array([idx[g["home"]] for g in rem]), np.array([idx[g["away"]] for g in rem]),
-                   outcome_cum(p, ot_rate, so_share), divs, confs, sims, np.random.default_rng(seed), sw=sw)
+                   outcome_cum(p, ot_rate, so_share), divs, confs, sims, np.random.default_rng(seed), sw=sw, watch=tonight)
     pts = sim["pts"]
     power = power_scores(state, abbrevs, season, today)
     if opponents is not None:
@@ -126,6 +136,14 @@ def simulate_season(history: list[dict], schedule: list[dict], divisions: dict[s
              "opponent": abbrevs[j], "p": round(float(meet[r, i, j]), 4)}
             for r, i, j in zip(*np.nonzero(meet >= MIN_OPPONENT_P))
         )
+    for k, n, hits in zip(tonight, *sim["watch"]):
+        g = rem[k]
+        share = lambda *b: np.round(hits[list(b)].sum(0) / max(n[list(b)].sum(), 1), 4)
+        columns = [share(0, 1), share(2, 3), share(0), share(1), share(2), share(3)]
+        games.extend(
+            dict(zip(_GAME_COLUMNS, [season, today.isoformat(), g["id"], g["date"], g.get("start", ""), g["home"], g["away"], a,
+                                     *(float(c[i]) for c in columns)]))
+            for a, i in idx.items())
     return [
         {"season": season, "as_of": today.isoformat(), "abbrev": a, "games_played": int(gp[i]), "points": int(base[0, i]),
          "exp_points": round(float(pts[:, i].mean()), 1), "points_p10": float(np.percentile(pts[:, i], 10)),
@@ -152,8 +170,11 @@ def sync_season_sim(d1: D1Client, client: NHLClient) -> int:
         return 0
     today = dt.datetime.now(ZoneInfo("America/New_York")).date()
     opponents: list[dict] = []
-    rows = simulate_season(history, schedule, divisions, today, opponents=opponents)
+    games: list[dict] = []
+    rows = simulate_season(history, schedule, divisions, today, opponents=opponents, games=games)
     _insert_rows(d1, "season_sim", _COLUMNS, rows)
+    # The team tab reads one team's history: without this it scans every team's.
+    d1.execute("CREATE INDEX IF NOT EXISTS idx_season_sim_team ON season_sim(abbrev, season)")
 
     def write_opponents() -> int:  # latest run only
         d1.execute("DELETE FROM season_sim_opponents")
@@ -162,4 +183,13 @@ def sync_season_sim(d1: D1Client, client: NHLClient) -> int:
 
     written = sync_if_changed(d1, "season_sim_opponents", opponents, write_opponents)
     print(f"Playoff opponents: {'unchanged, skipped' if written is None else f'{written} row(s) written'}.")
+    d1.execute(_GAMES_TABLE)
+
+    def write_games() -> int:  # latest run only
+        d1.execute("DELETE FROM season_sim_games")
+        _insert_rows(d1, "season_sim_games", _GAME_COLUMNS, games)
+        return len(games)
+
+    written = sync_if_changed(d1, "season_sim_games", games, write_games)
+    print(f"Tonight's game odds: {'unchanged, skipped' if written is None else f'{written} row(s) written'}.")
     return len(rows)

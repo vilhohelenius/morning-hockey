@@ -143,6 +143,12 @@ CREATE TABLE IF NOT EXISTS standings_rows (
 
 CREATE INDEX IF NOT EXISTS idx_standings_rows_division ON standings_rows(conference, division, division_rank);
 
+-- NHL clinchIndicator per team ('' = nothing decided yet); written by sync_standings.
+CREATE TABLE IF NOT EXISTS team_clinch (
+    abbrev TEXT PRIMARY KEY,
+    clinch TEXT NOT NULL
+);
+
 -- Phase 4 (Suomipörssi page port): every Finnish skater/goalie, fetched
 -- directly by nationalityCode="FIN" -- NOT derivable from skater_season_stats
 -- /goalie_season_stats above, which are overall top-100-per-position/top-30
@@ -640,6 +646,8 @@ CREATE TABLE IF NOT EXISTS season_sim (
     PRIMARY KEY (season, as_of, abbrev)
 );
 
+CREATE INDEX IF NOT EXISTS idx_season_sim_team ON season_sim(abbrev, season);
+
 -- Playoff opponent odds from the latest simulation only: p = share of all
 -- simulations where abbrev meets opponent in that round (rows below 0.005 left out).
 CREATE TABLE IF NOT EXISTS season_sim_opponents (
@@ -650,6 +658,15 @@ CREATE TABLE IF NOT EXISTS season_sim_opponents (
     opponent TEXT NOT NULL,
     p REAL NOT NULL,
     PRIMARY KEY (season, abbrev, round, opponent)
+);
+
+-- Playoff odds of every team conditional on each result of today's games
+-- (latest simulation only); also created by sync_season_sim.
+CREATE TABLE IF NOT EXISTS season_sim_games (
+    season INTEGER NOT NULL, as_of TEXT NOT NULL, game_id INTEGER NOT NULL, game_date TEXT NOT NULL,
+    start_utc TEXT NOT NULL, home TEXT NOT NULL, away TEXT NOT NULL, abbrev TEXT NOT NULL,
+    p_home_win REAL NOT NULL, p_away_win REAL NOT NULL, p_hreg REAL NOT NULL, p_hot REAL NOT NULL,
+    p_aot REAL NOT NULL, p_areg REAL NOT NULL, PRIMARY KEY (season, game_id, abbrev)
 );
 
 -- Hash of the last successful write per slow-tier section (sync_if_changed in

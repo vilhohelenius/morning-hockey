@@ -1,17 +1,15 @@
-// Ennusteet page: playoff bracket, season forecast, power ranking.
-// Bracket: Pure derivation from standings_rows -- no new
-// D1 table needed, unlike Suomipörssi. TS port of playoffs.py's
-// build_bracket(): each conference's 2 division leaders are ranked by
-// points (more points plays the weaker WC2, fewer points plays the
-// stronger WC1), and each division's 2nd/3rd place teams play each other.
-// Only round 1 resolves to real teams; later rounds depend on unplayed
-// series, so the diagram shows round 1 and leaves the rest empty.
-// With season_sim (playoff odds) the bracket/tables can also be ordered by xP,
-// and the Kausiennuste tab builds its bracket from that xP order.
+// Ennusteet page. Tabs: Playoffit (odds per stage, biggest movers, standings and
+// bracket), Joukkue (one team) and Power ranking. Bracket: pure derivation from standings_rows, a TS
+// port of playoffs.py's build_bracket(): each conference's 2 division leaders are
+// ranked by points (more points plays the weaker WC2, fewer points the stronger
+// WC1), and each division's 2nd/3rd place teams play each other.
+// With season_sim (playoff odds) the tables and bracket can be ordered by xP.
 
 import { TEAM_COLORS } from "./_shared/teamColors";
-import { icon, escapeHtml, humanDate } from "./_shared/format";
+import { icon, escapeHtml, humanDate, helsinkiParts, shortDate } from "./_shared/format";
 import { renderLayout } from "./_shared/layout";
+import { favoriteTeamAbbrevs } from "./_shared/auth";
+import { deltaPoints, formatOdds, movers, outcomes, powerRanks, swing, type GameOdds, type Goal } from "./_shared/forecast";
 import type { Env, StandingsRow } from "./_shared/types";
 
 type Row = StandingsRow;
@@ -71,26 +69,61 @@ async function fetchSeasonSim(db: D1Database): Promise<SimRow[]> {
   return [];
 }
 
-// Never show a certainty the model can't claim.
-function formatOdds(p: number): string {
-  const pct = p * 100;
-  if (pct < 1) return "<1";
-  if (pct > 99) return ">99";
-  return String(Math.round(pct));
-}
-
 const FORECAST_UNCERTAIN_BELOW_GP = 20;
 const color = (abbrev: string) => TEAM_COLORS[abbrev] ?? "var(--accent)";
 
+// The forecast before the latest one (same season), for the day-over-day changes.
+async function fetchPreviousSim(db: D1Database): Promise<SimRow[]> {
+  try {
+    const { results } = await db
+      .prepare(
+        `SELECT abbrev, as_of, games_played, exp_points, p_playoffs, p_division, p_presidents, p_cup, p_round2, p_conf_final, p_final, power
+         FROM season_sim WHERE (season, as_of) = (
+           SELECT season, as_of FROM season_sim WHERE as_of < (SELECT MAX(as_of) FROM season_sim)
+             AND season = (SELECT MAX(season) FROM season_sim) ORDER BY as_of DESC LIMIT 1)`,
+      )
+      .all<SimRow>();
+    return results;
+  } catch (error) {
+    console.error("Previous season simulation lookup failed:", error);
+    return [];
+  }
+}
+
+// abbrev -> NHL clinch indicator. Table is written by the standings sync.
+async function fetchClinch(db: D1Database): Promise<Map<string, string>> {
+  try {
+    const { results } = await db.prepare("SELECT abbrev, clinch FROM team_clinch WHERE clinch != ''").all<{ abbrev: string; clinch: string }>();
+    return new Map(results.map((r) => [r.abbrev, r.clinch]));
+  } catch {
+    return new Map(); // not synced yet
+  }
+}
+
+// Everything a team mark needs on this page.
+interface Ctx {
+  rows: Map<string, Row>;
+  clinch: Map<string, string>;
+  fav: Set<string>;
+}
+
+const odds = (ctx: Ctx, abbrev: string, p: number, goal: Goal = "other") => formatOdds(p, goal, ctx.clinch.get(abbrev));
+
+// Logo (+ abbrev) linking to the team page.
+function teamLink(r: Row, size: number, label = true): string {
+  const a = escapeHtml(r.abbrev);
+  return `<a class="enn-team" href="/joukkueet/${a.toLowerCase()}"><img src="${escapeHtml(r.logo)}" alt="${label ? "" : a}" width="${size}" height="${size}" loading="lazy">${label ? a : ""}</a>`;
+}
+
 // ---- Tabs: .tab-bar[data-group] buttons toggle the [data-pane=group] panes by id.
-function tabs(group: string, items: [string, string][], active = 0): string {
+function tabs(group: string, items: [string, string][], cls = "standings-tab", active = 0): string {
   const buttons = items
     .map(
       ([id, label], i) =>
-        `<button type="button" class="standings-tab${i === active ? " active" : ""}" data-target="${id}">${escapeHtml(label)}</button>`,
+        `<button type="button" class="${cls}${i === active ? " active" : ""}" data-target="${id}">${escapeHtml(label)}</button>`,
     )
     .join("");
-  return `<div class="tab-bar" data-group="${group}">${buttons}</div>`;
+  return `<div class="tab-bar${cls === "enn-chip" ? " enn-chips" : ""}" data-group="${group}">${buttons}</div>`;
 }
 
 const pane = (group: string, id: string, html: string, visible: boolean) =>
@@ -104,11 +137,13 @@ interface BracketExtras {
   champion: string;
 }
 
-function renderDiagram(round1ByConf: Map<string, Row[][]>, odds: Map<string, number>, extras?: BracketExtras): string {
-  const slot = (r: Row) =>
-    `<div class="pf-s" style="--tc:${color(r.abbrev)}"><img src="${escapeHtml(r.logo)}" alt="">${extras ? "" : escapeHtml(r.abbrev)}${
-      odds.has(r.abbrev) ? `<small>${formatOdds(odds.get(r.abbrev)!)} %</small>` : ""
-    }</div>`;
+function renderDiagram(ctx: Ctx, round1ByConf: Map<string, Row[][]>, sim: Map<string, SimRow>, extras?: BracketExtras): string {
+  const slot = (r: Row) => {
+    const s = sim.get(r.abbrev);
+    return `<a class="pf-s" href="/joukkueet/${escapeHtml(r.abbrev.toLowerCase())}" style="--tc:${color(r.abbrev)}"><img src="${escapeHtml(r.logo)}" alt="${extras ? escapeHtml(r.abbrev) : ""}">${extras ? "" : escapeHtml(r.abbrev)}${
+      s ? `<small>${odds(ctx, r.abbrev, s.p_playoffs, "playoffs")} %</small>` : ""
+    }</a>`;
+  };
   const side = (conf: string, cols: [number, number, number], cls: string) => {
     const pairs = round1ByConf.get(conf) ?? [];
     const node = (el: 0 | 1 | 2) => extras?.nodes(conf, el) ?? "";
@@ -127,24 +162,6 @@ function renderDiagram(round1ByConf: Map<string, Row[][]>, odds: Map<string, num
   ${side("Western", [1, 2, 3], "w")}${side("Eastern", [7, 6, 5], "e")}
   <div class="pf-fin" style="grid-column:4;grid-row:2/span 8"><span>${extras?.champion ?? ""}${icon("trophy")}<br>Finaali</span></div>
 </div>`;
-}
-
-// ---- Standings tables with playoff % and expected points.
-function renderTableRow(r: Row, lead: string, inPlayoffs: boolean, sim: Map<string, SimRow>): string {
-  const s = sim.get(r.abbrev);
-  return `
-<div class="pf-row${inPlayoffs ? " in" : ""}${s ? "" : " no-sim"}" style="--tc:${color(r.abbrev)}">
-  <span>${lead}</span><span class="tm"><img src="${escapeHtml(r.logo)}" alt="" loading="lazy">${escapeHtml(r.abbrev)}</span>
-  <span>${r.games_played}</span><span>${r.wins}</span><span>${r.losses}</span><span>${r.ot_losses}</span><span class="pts">${r.points}</span>${
-    s ? `<span>${Math.round(s.exp_points)}</span><span class="pp">${formatOdds(s.p_playoffs)} %</span>` : ""
-  }
-</div>`;
-}
-
-function tableHead(lead: string, hasSim: boolean): string {
-  return `<div class="pf-head${hasSim ? "" : " no-sim"}"><span>${lead}</span><span>Joukkue</span><span>O</span><span>V</span><span>H</span><span>JA</span><span>P</span>${
-    hasSim ? "<span>xP</span><span>Playoffit</span>" : ""
-  }</div>`;
 }
 
 // One standings line: row, its leading label, and whether the green "in" highlight applies.
@@ -188,32 +205,52 @@ function xpView(conferenceRows: Row[], divisionNames: string[], sim: Map<string,
   };
 }
 
-function renderLines(lead: string, lines: TableLine[], cutAfter: number, sim: Map<string, SimRow>): string {
-  const body = lines.map((l, i) => renderTableRow(l.r, l.lead, l.in, sim) + (i === cutAfter ? `<div class="pf-cut"></div>` : "")).join("");
-  return tableHead(lead, sim.size > 0) + body;
+// ---- Standings tables: points, expected points, playoff and Cup odds.
+function renderLines(ctx: Ctx, title: string, lines: TableLine[], cutAfter: number, sim: Map<string, SimRow>): string {
+  const cols = sim.size ? "" : " no-sim";
+  const head = `<div class="enn-row enn-head${cols}"><span>${escapeHtml(title)}</span><span>O</span><span>P</span>${sim.size ? "<span>xP</span><span>Playoffit</span><span>Cup</span>" : ""}</div>`;
+  const body = lines
+    .map((l, i) => {
+      const r = l.r;
+      const s = sim.get(r.abbrev);
+      return `<div class="enn-row${cols}${l.in ? " in" : ""}${ctx.fav.has(r.abbrev) ? " fav" : ""}"><span class="tm"><small>${l.lead}</small>${teamLink(r, 24)}</span><span>${r.games_played}</span><span>${r.points}</span>${
+        s ? `<b>${Math.round(s.exp_points)}</b><span>${odds(ctx, r.abbrev, s.p_playoffs, "playoffs")} %</span><span>${s.p_cup == null ? "–" : `${odds(ctx, r.abbrev, s.p_cup)} %`}</span>` : ""
+      }</div>${i === cutAfter ? `<div class="pf-cut"></div>` : ""}`;
+    })
+    .join("");
+  return `<div class="enn-table">${head}${body}</div>`;
 }
 
-const WC_NOTE = `<p class="pf-note">Divisioonan kolme parasta ovat jo varmistaneet paikkansa tämän hetken tilanteessa. Konferenssin kaksi parasta muuta joukkuetta saavat villin kortin.</p>`;
-const WC_NOTE_XP = `<p class="pf-note">Järjestys ja korostus ennustetun pistemäärän (xP) mukaan: divisioonan kolme parasta ja konferenssin kaksi parasta muuta joukkuetta.</p>`;
+const WC_NOTE = `<p class="pf-note">Divisioonan kolme parasta ovat suorissa playoff-paikoissa. Konferenssin kaksi parasta muuta joukkuetta saavat villin kortin.</p>`;
+
+const CONFERENCES = ["Western", "Eastern"];
+const CONF_NAME: Record<string, string> = { Western: "Läntinen", Eastern: "Itäinen" };
 
 // mode "p" = current points, "x" = xP; ids/groups carry the mode so both variants coexist.
-function renderStandings(view: ConferenceView, divisionNames: string[], sim: Map<string, SimRow>, id: string, mode: "p" | "x"): string {
-  const key = `${id}${mode}`;
-  const group = `sec${key}`;
-  const note = mode === "x" ? WC_NOTE_XP : WC_NOTE;
-  const items: [string, string][] = [[`wc${key}`, "Villikortti"], ...divisionNames.map((n): [string, string] => [`${key}${n}`, n])];
-  const panes =
-    pane(group, `wc${key}`, renderLines("WC", view.wc, 1, sim) + note, true) +
-    divisionNames
-      .map((n) => pane(group, `${key}${n}`, renderLines("#", view.divs.get(n) ?? [], 2, sim) + `<p class="pf-note">Kolme parasta pääsee suoraan playoffeihin.</p>`, false))
-      .join("");
-  return tabs(group, items) + panes;
+function renderStandings(ctx: Ctx, views: Map<string, ConferenceView>, sim: Map<string, SimRow>, mode: "p" | "x", bracket: string): string {
+  const value = (r: Row) => (mode === "x" ? (sim.get(r.abbrev)?.exp_points ?? r.points) : r.points);
+  const ranked = (rs: Row[]) => [...rs].sort((a, b) => value(b) - value(a) || b.points - a.points);
+  const inSet = new Set([...views.values()].flatMap((v) => [...v.divs.values()].flat().filter((l) => l.in).map((l) => l.r.abbrev)));
+  const numbered = (rs: Row[]) => ranked(rs).map((r, i) => ({ r, lead: `${i + 1}.`, in: inSet.has(r.abbrev) }));
+  const confs = CONFERENCES.filter((c) => views.has(c));
+  const two = (render: (c: string) => string) => `<div class="enn-two">${confs.map((c) => `<div>${render(c)}</div>`).join("")}</div>`;
+  const all = [...ctx.rows.values()];
+  const panes: [string, string, string][] = [
+    ["wc", "Villikortti", two((c) => renderLines(ctx, `${CONF_NAME[c]} · villikortti`, views.get(c)!.wc, 1, sim)) + WC_NOTE],
+    ["cf", "Konferenssi", two((c) => renderLines(ctx, CONF_NAME[c], numbered(all.filter((r) => r.conference === c)), 7, sim))],
+    ["dv", "Divisioona", two((c) => [...views.get(c)!.divs].map(([name, lines]) => renderLines(ctx, name, lines, 2, sim)).join(""))],
+    ["lg", "Koko liiga", renderLines(ctx, "Koko liiga", numbered(all), -1, sim)],
+    ["br", "Kaavio", bracket],
+  ];
+  const group = `sec${mode}`;
+  return tabs(group, panes.map(([id, label]): [string, string] => [id + mode, label]), "enn-chip") +
+    panes.map(([id, , html], i) => pane(group, id + mode, html, i === 0)).join("");
 }
 
 // ---- Season forecast: simulated bracket, division winners, Presidents' Trophy and Cup odds.
 const pctText = (p: number) => `${formatOdds(p)} %`;
 
-function renderForecastBracket(round1ByConf: Map<string, Row[][]>, rows: Row[], sim: Map<string, SimRow>): string {
+function renderForecastBracket(ctx: Ctx, round1ByConf: Map<string, Row[][]>, rows: Row[], sim: Map<string, SimRow>): string {
   const best = (teams: Row[], pick: (s: SimRow) => number | null | undefined): { r: Row; p: number } | null => {
     let top: { r: Row; p: number } | null = null;
     for (const r of teams) {
@@ -241,59 +278,275 @@ function renderForecastBracket(round1ByConf: Map<string, Row[][]>, rows: Row[], 
   const champion = champ
     ? `<div class="pf-champ" style="--tc:${color(champ.r.abbrev)}"><img src="${escapeHtml(champ.r.logo)}" alt="${escapeHtml(champ.r.abbrev)}"><small>${pctText(champ.p)}</small></div>`
     : "";
-  return `${renderDiagram(round1ByConf, new Map(rows.filter((r) => sim.has(r.abbrev)).map((r) => [r.abbrev, sim.get(r.abbrev)!.p_playoffs])), { nodes, champion })}
+  return `${renderDiagram(ctx, round1ByConf, sim, { nodes, champion })}
 <details class="xg-info"><summary>Miten kaavio luetaan?</summary><p>Ensimmäisen kierroksen laatikoissa on joukkueen todennäköisyys päästä playoffeihin. Palloissa on kunkin paikan todennäköisin joukkue ja sen todennäköisyys päästä kyseiseen vaiheeseen: toiselle kierrokselle, konferenssifinaaliin, finaaliin ja mestaruuteen (kultainen rinkula).</p></details>`;
 }
 
-function renderSeasonForecast(round1ByConf: Map<string, Row[][]>, rows: Row[], simRows: SimRow[]): string {
-  const byAbbrev = new Map(rows.map((r) => [r.abbrev, r]));
-  const sim = new Map(simRows.map((s) => [s.abbrev, s]));
-  const list = (teams: SimRow[], pick: (s: SimRow) => number, small = false) =>
-    teams
+// ---- Odds per stage: Western left, Eastern right, with the change since the previous forecast.
+const STAGES: { id: string; label: string; goal: Goal; pick: (s: SimRow) => number | null }[] = [
+  { id: "po", label: "Playoffit", goal: "playoffs", pick: (s) => s.p_playoffs },
+  { id: "r2", label: "2. kierros", goal: "other", pick: (s) => s.p_round2 },
+  { id: "cf", label: "Konf.finaali", goal: "other", pick: (s) => s.p_conf_final },
+  { id: "fi", label: "Finaali", goal: "other", pick: (s) => s.p_final },
+  { id: "cup", label: "Stanley Cup", goal: "other", pick: (s) => s.p_cup },
+  { id: "dv", label: "Divisioona", goal: "division", pick: (s) => s.p_division },
+  { id: "pr", label: "Presidents'", goal: "presidents", pick: (s) => s.p_presidents },
+];
+
+const deltaHtml = (d: number) => (d ? `<small class="${d > 0 ? "up" : "down"}">${d > 0 ? "▲" : "▼"}${Math.abs(d)}%</small>` : "<small></small>");
+
+function renderOdds(ctx: Ctx, simRows: SimRow[], previous: SimRow[]): string {
+  const old = new Map(previous.map((s) => [s.abbrev, s]));
+  const stages = STAGES.filter((st) => simRows.some((s) => st.pick(s)));
+  const column = (st: (typeof STAGES)[number], conf: string) =>
+    `<div><h4>${CONF_NAME[conf]}</h4>${simRows
+      .filter((s) => ctx.rows.get(s.abbrev)?.conference === conf)
+      .sort((a, b) => (st.pick(b) ?? 0) - (st.pick(a) ?? 0))
       .map((s) => {
-        const r = byAbbrev.get(s.abbrev);
-        if (!r) return "";
-        return `<div class="pf-bar-row${small ? " sm" : ""}" style="--tc:${color(s.abbrev)}"><span class="tm"><img src="${escapeHtml(r.logo)}" alt="" loading="lazy">${escapeHtml(s.abbrev)}</span><span class="bar"><span style="width:${(pick(s) * 100).toFixed(1)}%"></span></span><b>${pctText(pick(s))}</b></div>`;
+        const p = st.pick(s) ?? 0;
+        const text = odds(ctx, s.abbrev, p, st.goal);
+        const width = text === "100" ? 100 : Math.max(p * 100, 2);
+        const before = old.get(s.abbrev);
+        return `<div class="enn-bar${ctx.fav.has(s.abbrev) ? " fav" : ""}" style="--tc:${color(s.abbrev)}">${teamLink(ctx.rows.get(s.abbrev)!, 24, false)}<span class="track"><span style="width:${width.toFixed(1)}%"></span></span><b>${text}%</b>${deltaHtml(before ? deltaPoints(p, st.pick(before)) : 0)}</div>`;
       })
-      .join("");
+      .join("")}</div>`;
+  return (
+    tabs("stage", stages.map((st): [string, string] => [`st-${st.id}`, st.label]), "enn-chip") +
+    stages.map((st, i) => pane("stage", `st-${st.id}`, `<div class="enn-card enn-bars">${CONFERENCES.map((c) => column(st, c)).join("")}</div>`, i === 0)).join("")
+  );
+}
 
-  // 2x2 grid: Western divisions in the left column, Eastern in the right.
-  const divsOf = (conf: string) => [...new Set(rows.filter((r) => r.conference === conf).map((r) => r.division))].sort();
-  const divisionCell = (d: string) => {
-    const teams = simRows.filter((s) => byAbbrev.get(s.abbrev)?.division === d).sort((a, b) => b.p_division - a.p_division).slice(0, 3);
-    return `<div><h4 class="pf-sub">${escapeHtml(d)}</h4>${list(teams, (s) => s.p_division, true)}</div>`;
+function renderMovers(ctx: Ctx, simRows: SimRow[], previous: SimRow[]): string {
+  const { riser, faller } = movers(simRows, previous);
+  const card = (label: string, m: typeof riser) => {
+    const r = m && ctx.rows.get(m.now.abbrev);
+    if (!m || !r) return "";
+    const a = escapeHtml(r.abbrev);
+    return `<a class="enn-mover ${m.delta > 0 ? "up" : "down"}" href="/joukkueet/${a.toLowerCase()}" style="--tc:${color(r.abbrev)}">
+  <span>${label}</span><img src="${escapeHtml(r.logo)}" alt="${a}" width="72" height="72">
+  <strong>${m.delta > 0 ? "▲" : "▼"} ${Math.abs(m.delta)}%</strong>
+  <b>${odds(ctx, r.abbrev, m.before, "other")}% → ${odds(ctx, r.abbrev, m.now.p_playoffs, "playoffs")}%</b>
+  <small>ennuste ${Math.round(m.now.exp_points)} p · vrt. ${shortDate(previous[0].as_of)}</small></a>`;
   };
-  const west = divsOf("Western");
-  const east = divsOf("Eastern");
-  const divisionHtml = west.map((d, i) => divisionCell(d) + (east[i] ? divisionCell(east[i]) : "")).join("");
+  const html = card("Suurin nousija", riser) + card("Suurin putoaja", faller);
+  return html ? `<div class="enn-movers">${html}</div>` : "";
+}
 
-  const top5 = (pick: (s: SimRow) => number) => [...simRows].sort((a, b) => pick(b) - pick(a)).slice(0, 5);
-  const hasCup = simRows.some((s) => s.p_cup);
-  const hasPath = hasCup && simRows.some((s) => s.p_round2);
-  return `
-${hasPath ? renderForecastBracket(round1ByConf, rows, sim) : ""}
-<h3 class="roster-group-title">Divisioonan voitto</h3><div class="pf-div-grid">${divisionHtml}</div>
-<h3 class="roster-group-title">Presidents' Trophy</h3>${list(top5((s) => s.p_presidents), (s) => s.p_presidents)}${
-    hasCup ? `<h3 class="roster-group-title">Stanley Cup</h3>${list(top5((s) => s.p_cup ?? 0), (s) => s.p_cup ?? 0)}` : ""
+// "2026-12-02" -> "2.12."
+// power = P(beat an average team, neutral ice) - 50, see winprob/season.py power_scores.
+const signed = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : "±"}${Math.abs(v).toFixed(1).replace(".", ",")}`;
+const rankMove = (d: number) =>
+  d ? `<small class="move ${d > 0 ? "up" : "down"}">${d > 0 ? "▲" : "▼"}${Math.abs(d)}</small>` : `<small class="move">–</small>`;
+
+function renderPowerRanking(ctx: Ctx, simRows: SimRow[], previous: SimRow[]): string {
+  const ranked = powerRanks(simRows.filter((s) => ctx.rows.has(s.abbrev)), previous);
+  if (ranked.length < 4) return "";
+  const max = Math.max(...ranked.map((r) => Math.abs(r.row.power!)), 0.1);
+  const link = (abbrev: string) => `/joukkueet/${escapeHtml(abbrev.toLowerCase())}`;
+  const podium = [ranked[1], ranked[0], ranked[2]]
+    .map(({ row, rank, move }) => {
+      const r = ctx.rows.get(row.abbrev)!;
+      return `<a class="enn-pod p${rank}" href="${link(r.abbrev)}" style="--tc:${color(r.abbrev)}"><i>${rank}.</i><img src="${escapeHtml(r.logo)}" alt=""><b>${escapeHtml(r.abbrev)}</b><strong>${signed(row.power!)}</strong>${rankMove(move)}</a>`;
+    })
+    .join("");
+  const line = ({ row, rank, move }: (typeof ranked)[number]) => {
+    const v = row.power!;
+    const bar = `${v >= 0 ? "left" : "right"}:50%;width:${((Math.abs(v) / max) * 50).toFixed(1)}%`;
+    return `<div class="enn-rank${ctx.fav.has(row.abbrev) ? " fav" : ""}" style="--tc:${color(row.abbrev)}"><i>${rank}</i>${rankMove(move)}${teamLink(ctx.rows.get(row.abbrev)!, 26)}<span class="track"><span style="${bar}"></span></span><b>${signed(v)}</b></div>`;
+  };
+  const rest = ranked.slice(3);
+  const half = Math.ceil(rest.length / 2);
+  return `<p class="pf-note">Kuinka paljon todennäköisemmin kuin 50 % joukkue voittaisi keskivertojoukkueen neutraalissa pelissä. Perustuu viime pelien tuloksiin, maali- ja xG-eroihin, laukauksiin ja maalivahteihin. Ei sisällä loukkaantumisia, vahvistettuja aloittajia eikä jäljellä olevan ohjelman vaikeutta.${
+    previous.length ? " Nuoli: sijoitusmuutos edellisestä ennusteesta." : ""
+  }</p>
+<div class="enn-podium">${podium}</div>
+<div class="enn-two">${[rest.slice(0, half), rest.slice(half)].map((part) => `<div class="enn-table">${part.map(line).join("")}</div>`).join("")}</div>`;
+}
+
+// ---- Tonight's games (season_sim_games, written with the latest simulation).
+interface GameRow extends GameOdds {
+  game_id: number;
+  game_date: string;
+  start_utc: string;
+  abbrev: string;
+}
+type Tonight = Map<number, Map<string, GameRow>>; // game_id -> team -> row
+
+async function fetchTonight(db: D1Database, asOf: string): Promise<Tonight> {
+  const games: Tonight = new Map();
+  // Yesterday's snapshot must not pose as tonight's games (NHL days are Eastern time).
+  if (asOf !== new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date())) return games;
+  try {
+    const { results } = await db.prepare("SELECT * FROM season_sim_games WHERE as_of = ?").bind(asOf).all<GameRow>();
+    for (const row of results) {
+      if (!games.has(row.game_id)) games.set(row.game_id, new Map());
+      games.get(row.game_id)!.set(row.abbrev, row);
+    }
+  } catch (error) {
+    console.error("Tonight's game odds lookup failed:", error);
+  }
+  return games;
+}
+
+const startTime = (iso: string) => {
+  if (!iso) return "";
+  const { hour, minute } = helsinkiParts(iso);
+  return `${String(hour).padStart(2, "0")}.${String(minute).padStart(2, "0")}`;
+};
+
+const side = (ctx: Ctx, abbrev: string, extra = "") => `<div class="enn-side">${teamLink(ctx.rows.get(abbrev)!, 48, false)}<b>${escapeHtml(abbrev)}</b>${extra}</div>`;
+
+// Both teams' playoff odds after a win / OT loss / regulation loss, colour coded.
+function gameCard(ctx: Ctx, rows: Map<string, GameRow>): string {
+  const g = rows.values().next().value!;
+  const home = rows.get(g.home);
+  const away = rows.get(g.away);
+  if (!home || !away || !ctx.rows.has(g.home) || !ctx.rows.has(g.away)) return "";
+  const cell = (row: GameRow, team: string, i: number) => `<b class="o${i}">${odds(ctx, team, outcomes(row, team)[i], "playoffs")}%</b>`;
+  const lines = ["Voitto", "JA/VL-tappio", "Tappio"].map((label, i) => `${cell(away, g.away, i)}<small class="o${i}">${label}</small>${cell(home, g.home, i)}`).join("");
+  return `<div class="enn-card enn-game" style="--away:${color(g.away)};--home:${color(g.home)}">${side(ctx, g.away)}<div class="enn-when"><b>${startTime(g.start_utc)}</b><small>heilahdus ${Math.round(swing(home, away) * 100)}%</small></div>${side(ctx, g.home)}${lines}</div>`;
+}
+
+function renderBigGames(ctx: Ctx, tonight: Tonight): string {
+  const cards = [...tonight.values()]
+    .map((rows) => {
+      const g = rows.values().next().value!;
+      const home = rows.get(g.home);
+      const away = rows.get(g.away);
+      return { rows, size: home && away ? swing(home, away) : 0 };
+    })
+    .filter((x) => x.size >= 0.01)
+    .sort((a, b) => b.size - a.size)
+    .slice(0, 3)
+    .map((x) => gameCard(ctx, x.rows))
+    .join("");
+  return cards ? `<div><h3 class="roster-group-title">Illan isot pelit</h3><p class="pf-note">Playoff-todennäköisyys kunkin lopputuloksen jälkeen. Suurin heilahdus ensin.</p></div>${cards}` : "";
+}
+
+// Tonight's games from one team's point of view: its own game, then the others that move its odds.
+function renderAffecting(ctx: Ctx, tonight: Tonight, abbrev: string, base: number): string {
+  const all = [...tonight.values()];
+  const plays = (rows: Map<string, GameRow>) => rows.get(abbrev)?.home === abbrev || rows.get(abbrev)?.away === abbrev;
+  const own = all.filter(plays).map((rows) => gameCard(ctx, rows)).join("");
+  const change = (p: number) => {
+    const d = (p - base) * 100;
+    return `<small class="${d > 0 ? "up" : "down"}">${d > 0 ? "▲" : "▼"} ${Math.abs(d).toFixed(1).replace(".", ",")}%</small>`;
+  };
+  const others = all
+    .filter((rows) => !plays(rows) && rows.has(abbrev))
+    .map((rows) => rows.get(abbrev)!)
+    // ponytail: swings under 0.5 points are simulation noise at 100k runs.
+    .map((g) => ({ g, size: Math.max(Math.abs(g.p_home_win - base), Math.abs(g.p_away_win - base)) }))
+    .filter((x) => x.size >= 0.005 && ctx.rows.has(x.g.home) && ctx.rows.has(x.g.away))
+    .sort((a, b) => b.size - a.size)
+    .slice(0, 5)
+    .map(({ g }) => {
+      const jos = (team: string, p: number) => side(ctx, team, `<span>jos voittaa</span>${change(p)}`);
+      return `<div class="enn-card enn-watch">${jos(g.away, g.p_away_win)}<span>@</span>${jos(g.home, g.p_home_win)}</div>`;
+    })
+    .join("");
+  if (!own && !others) return "";
+  return `${own ? `<h3 class="roster-group-title">Illan oma peli</h3>${own}` : ""}${
+    others ? `<h3 class="roster-group-title">Muut pelit, jotka vaikuttavat: ${escapeHtml(abbrev)}</h3>${others}` : ""
   }`;
 }
 
-// power = P(beat an average team, neutral ice) - 50, see winprob/season.py power_scores.
-function renderPowerRanking(rows: Row[], simRows: SimRow[]): string {
-  const byAbbrev = new Map(rows.map((r) => [r.abbrev, r]));
-  const ranked = simRows.filter((s) => s.power !== null && byAbbrev.has(s.abbrev)).sort((a, b) => b.power! - a.power!);
-  if (!ranked.length) return "";
-  const max = ranked[0].power!;
-  const min = ranked[ranked.length - 1].power!;
-  const signed = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : "±"}${Math.abs(v).toFixed(1).replace(".", ",")}`;
-  const body = ranked
-    .map((s, i) => {
-      const width = max > min ? ((s.power! - min) / (max - min)) * 100 : 100;
-      return `<div class="pf-bar-row" style="--tc:${color(s.abbrev)};grid-template-columns:100px 1fr 46px"><span class="tm"><span style="min-width:2ch;text-align:right">${i + 1}</span><img src="${escapeHtml(byAbbrev.get(s.abbrev)!.logo)}" alt="" loading="lazy">${escapeHtml(s.abbrev)}</span><span class="bar"><span style="width:${width.toFixed(1)}%"></span></span><b>${signed(s.power!)}</b></div>`;
-    })
+// ---- Team tab: one team (?joukkue=, else a favorite, else the Cup favorite).
+interface Opponent {
+  round: number;
+  opponent: string;
+  p: number;
+}
+interface HistoryPoint {
+  as_of: string;
+  p_playoffs: number;
+}
+
+const GOLF = `<svg class="enn-golf" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" role="img" aria-label="LABEL"><path d="M8 20V3l10 4-10 4"/><path d="M3 21h10"/><circle cx="18" cy="20" r="2"/></svg>`;
+
+function renderTrend(history: HistoryPoint[], abbrev: string): string {
+  if (history.length < 2) return "";
+  const W = 330;
+  const x = (i: number) => 30 + (i / (history.length - 1)) * (W - 36);
+  const y = (p: number) => 10 + (1 - p) * 120;
+  const grid = [1, 0.5, 0].map((p) => `<path d="M30 ${y(p)}H${W - 6}"/><text x="0" y="${y(p) + 3}">${p * 100}%</text>`).join("");
+  const points = history.map((h, i) => `${x(i).toFixed(1)},${y(h.p_playoffs).toFixed(1)}`).join(" ");
+  const first = history[0];
+  const last = history[history.length - 1];
+  return `<div class="enn-card"><h3>Playoff-todennäköisyys kauden aikana</h3>
+<svg class="enn-trend" viewBox="0 0 ${W} 148" width="100%" role="img" aria-label="${escapeHtml(abbrev)}: ${shortDate(first.as_of)} ${formatOdds(first.p_playoffs)} %, ${shortDate(last.as_of)} ${formatOdds(last.p_playoffs)} %">
+${grid}<text x="30" y="146">${shortDate(first.as_of)}</text><text x="${W - 6}" y="146" text-anchor="end">${shortDate(last.as_of)}</text>
+<polyline points="${points}" style="--tc:${color(abbrev)}"/></svg></div>`;
+}
+
+const ROUNDS = ["1. kierros", "2. kierros", "Konf.finaali", "Finaali"];
+
+function renderOpponents(ctx: Ctx, s: SimRow, opponents: Opponent[]): string {
+  if (!opponents.length) return "";
+  const reach = [s.p_playoffs, s.p_round2, s.p_conf_final, s.p_final];
+  const clinch = ctx.clinch.get(s.abbrev) ?? "";
+  const bar = (mark: string, p: number, text: string, tc: string) =>
+    `<div class="enn-opp" style="--tc:${tc}">${mark}<span class="track"><span style="width:${Math.max(p * 100, 1).toFixed(1)}%"></span></span><b>${text}%</b></div>`;
+  const panes = ROUNDS.map((_, k) => {
+    // The share of simulations where the team is not in this round at all.
+    const clinched = k === 0 && "xyzp".includes(clinch) && clinch !== "";
+    const out = 1 - (reach[k] ?? 0);
+    const outRow = clinched
+      ? ""
+      : bar(GOLF.replace("LABEL", k === 0 ? "Ei playoffeja" : "Ei pelaa tällä kierroksella"), out, clinch === "e" ? "100" : formatOdds(out), "var(--muted)");
+    return (
+      outRow +
+      opponents
+        .filter((o) => o.round === k + 1 && ctx.rows.has(o.opponent))
+        .sort((a, b) => b.p - a.p)
+        .slice(0, 8)
+        .map((o) => bar(teamLink(ctx.rows.get(o.opponent)!, 26), o.p, formatOdds(o.p), color(o.opponent)))
+        .join("")
+    );
+  });
+  return `<div class="enn-card"><h3>Todennäköinen vastustaja</h3>${tabs("opp", ROUNDS.map((label, k): [string, string] => [`opp${k}`, label]), "enn-chip")}${panes
+    .map((html, k) => pane("opp", `opp${k}`, html, k === 0))
+    .join("")}</div>`;
+}
+
+async function renderTeamTab(db: D1Database, ctx: Ctx, simRows: SimRow[], previous: SimRow[], requested: string, tonight: Tonight): Promise<string> {
+  const has = (a: string) => simRows.some((s) => s.abbrev === a) && ctx.rows.has(a);
+  const abbrev =
+    [requested, ...ctx.fav].find(has) ?? [...simRows].sort((a, b) => (b.p_cup ?? 0) - (a.p_cup ?? 0)).map((s) => s.abbrev).find(has);
+  if (!abbrev) return "";
+  const s = simRows.find((row) => row.abbrev === abbrev)!;
+  const r = ctx.rows.get(abbrev)!;
+
+  const query = async <T>(sql: string): Promise<T[]> => {
+    try {
+      return (await db.prepare(sql).bind(abbrev).all<T>()).results;
+    } catch (error) {
+      console.error("Team forecast lookup failed:", error);
+      return [];
+    }
+  };
+  const [history, opponents] = await Promise.all([
+    query<HistoryPoint>("SELECT as_of, p_playoffs FROM season_sim WHERE abbrev = ? AND season = (SELECT MAX(season) FROM season_sim) ORDER BY as_of"),
+    query<Opponent>("SELECT round, opponent, p FROM season_sim_opponents WHERE season = (SELECT MAX(season) FROM season_sim) AND abbrev = ?"),
+  ]);
+
+  const options = [...ctx.rows.values()]
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((t) => `<option value="${escapeHtml(t.abbrev)}"${t.abbrev === abbrev ? " selected" : ""}>${escapeHtml(t.name)}</option>`)
     .join("");
-  return `<p class="pf-note">Kuinka paljon todennäköisemmin kuin 50 % joukkue voittaisi keskivertojoukkueen neutraalissa pelissä. Perustuu viime pelien tuloksiin, maali- ja xG-eroihin, laukauksiin ja maalivahteihin. Ei sisällä loukkaantumisia, vahvistettuja aloittajia eikä jäljellä olevan ohjelman vaikeutta.</p>
-${body}`;
+  const before = previous.find((row) => row.abbrev === abbrev);
+  const stat = (value: string, label: string, delta = 0) => `<div class="enn-card"><strong>${value}</strong>${delta ? deltaHtml(delta) : ""}<span>${label}</span></div>`;
+
+  const main = `<div class="enn-card enn-teamhead" style="--tc:${color(abbrev)}"><img src="${escapeHtml(r.logo)}" alt="" width="56" height="56">
+<form action="/ennusteet" method="get"><input type="hidden" name="tab" value="joukkue">
+<select name="joukkue" aria-label="Valitse joukkue" onchange="this.form.submit()">${options}</select><noscript><button>Näytä</button></noscript>
+<a href="/joukkueet/${escapeHtml(abbrev.toLowerCase())}">Joukkueen sivu →</a></form></div>
+<div class="enn-stats">${stat(`${odds(ctx, abbrev, s.p_playoffs, "playoffs")}%`, "Playoffit", deltaPoints(s.p_playoffs, before?.p_playoffs))}${stat(
+    String(Math.round(s.exp_points)),
+    "Ennustepisteet",
+  )}${stat(s.p_cup == null ? "–" : `${odds(ctx, abbrev, s.p_cup)}%`, "Stanley Cup", deltaPoints(s.p_cup, before?.p_cup))}</div>
+${renderTrend(history, abbrev)}`;
+  return `<div class="enn-grid"><div>${main}${renderOpponents(ctx, s, opponents)}</div><aside>${renderAffecting(ctx, tonight, abbrev, s.p_playoffs)}</aside></div>`;
 }
 
 function renderForecastInfo(sim: SimRow[]): string {
@@ -320,7 +573,7 @@ ${early}
   </ul>
   <p><strong>Mitä malli ei tiedä.</strong> Loukkaantumiset, kaupat ja tulevat maalivahtivalinnat eivät näy
   ennusteessa. Tasainen kausi on mallille vaikeampi kuin sellainen, jossa vahvuuserot ovat selviä. Ennuste
-  päivittyy kerran päivässä, ja siinä on mukana vain päättyneet ottelut.</p>
+  päivittyy kuuden tunnin välein, ja siinä on mukana vain päättyneet ottelut.</p>
 </details>`;
 }
 
@@ -342,63 +595,85 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     .prepare("SELECT * FROM standings_rows ORDER BY conference, division, division_rank")
     .all<Row>();
 
-  const simRows = await fetchSeasonSim(db);
+  const [simRows, previous, clinch, fav] = await Promise.all([
+    fetchSeasonSim(db),
+    fetchPreviousSim(db),
+    fetchClinch(db),
+    favoriteTeamAbbrevs(context.request, context.env),
+  ]);
   const sim = new Map(simRows.map((s) => [s.abbrev, s]));
-  const odds = new Map(simRows.map((s) => [s.abbrev, s.p_playoffs]));
   const asOfDate = rows[0]?.as_of_date ?? "";
+  const ctx: Ctx = { rows: new Map(rows.map((r) => [r.abbrev, r])), clinch, fav };
 
-  const round1P = new Map<string, Row[][]>();
-  const round1X = new Map<string, Row[][]>();
-  const standings = { p: "", x: "" };
-  for (const conf of ["Eastern", "Western"]) {
+  const views = { p: new Map<string, ConferenceView>(), x: new Map<string, ConferenceView>() };
+  const round1 = { p: new Map<string, Row[][]>(), x: new Map<string, Row[][]>() };
+  for (const conf of CONFERENCES) {
     const conferenceRows = rows.filter((r) => r.conference === conf);
     const divisionNames = [...new Set(conferenceRows.map((r) => r.division))].sort();
     if (divisionNames.length !== 2) continue;
     const wildcardRace = conferenceRows.filter((r) => r.wildcard_rank > 0).sort((a, b) => a.wildcard_rank - b.wildcard_rank);
     if (wildcardRace.length < 2) continue;
 
-    const visible = conf === "Eastern";
     const pView = pointsView(conferenceRows, divisionNames, wildcardRace);
-    round1P.set(conf, buildRound1(pView, divisionNames, (r) => r.points));
-    standings.p += pane("wccp", `wp${conf}`, renderStandings(pView, divisionNames, sim, conf[0], "p"), visible);
+    views.p.set(conf, pView);
+    round1.p.set(conf, buildRound1(pView, divisionNames, (r) => r.points));
     if (sim.size) {
       const xView = xpView(conferenceRows, divisionNames, sim);
-      round1X.set(conf, buildRound1(xView, divisionNames, (r) => sim.get(r.abbrev)?.exp_points ?? r.points));
-      standings.x += pane("wccx", `wx${conf}`, renderStandings(xView, divisionNames, sim, conf[0], "x"), visible);
+      views.x.set(conf, xView);
+      round1.x.set(conf, buildRound1(xView, divisionNames, (r) => sim.get(r.abbrev)?.exp_points ?? r.points));
     }
   }
 
-  const confs = [...round1P.keys()];
-  const confTabs = (m: "p" | "x") => tabs(`wcc${m}`, confs.map((c): [string, string] => [`w${m}${c}`, c]));
-  const bracketBody = (m: "p" | "x") => `
-${renderDiagram(m === "x" ? round1X : round1P, odds)}
-<p class="pf-note">${m === "x" ? "Playoff-kaavio ennustetun pistemäärän (xP) mukaan." : "Playoff-kaavio jos playoffit alkaisivat tänään."}${odds.size ? " Prosentti on joukkueen todennäköisyys päästä playoffeihin kauden päätteeksi." : ""}</p>
-<h3 class="roster-group-title">Sarjatilanne</h3>
-${confTabs(m)}${standings[m]}`;
-  const bracketHtml = sim.size
-    ? `<div class="pf-sort"><span>Järjestys</span>${tabs("srt", [["srtp", "Pisteet"], ["srtx", "xP"]])}</div>` +
-      pane("srt", "srtp", bracketBody("p"), true) +
-      pane("srt", "srtx", bracketBody("x"), false)
-    : bracketBody("p");
+  const hasPath = simRows.some((s) => s.p_cup) && simRows.some((s) => s.p_round2);
+  const standings = (mode: "p" | "x") => {
+    const bracket =
+      mode === "x" && hasPath
+        ? renderForecastBracket(ctx, round1.x, rows, sim)
+        : `${renderDiagram(ctx, round1[mode], sim)}<p class="pf-note">${mode === "x" ? "Playoff-kaavio ennustetun pistemäärän (xP) mukaan." : "Playoff-kaavio jos playoffit alkaisivat tänään."}</p>`;
+    return renderStandings(ctx, views[mode], sim, mode, bracket);
+  };
+  const standingsHtml = sim.size
+    ? `<div class="pf-sort"><span>Järjestys</span>${tabs("srt", [["srtp", "Pisteet"], ["srtx", "xP"]], "standings-tab", 1)}</div>` +
+      pane("srt", "srtp", standings("p"), false) +
+      pane("srt", "srtx", standings("x"), true)
+    : standings("p");
 
   const hasOdds = simRows.length > 0;
-  const powerHtml = renderPowerRanking(rows, simRows);
+  const url = new URL(context.request.url);
+  const requested = (url.searchParams.get("joukkue") ?? "").toUpperCase();
+  const active = url.searchParams.get("tab") === "joukkue" ? "jk" : "po";
+  const tonight: Tonight = hasOdds ? await fetchTonight(db, simRows[0].as_of) : new Map();
+  const teamHtml = hasOdds ? await renderTeamTab(db, ctx, simRows, previous, requested, tonight) : "";
+  const powerHtml = renderPowerRanking(ctx, simRows, previous);
+  const topTabs: [string, string][] = [["po", "Playoffit"]];
+  if (teamHtml) topTabs.push(["jk", "Joukkue"]);
+  if (powerHtml) topTabs.push(["pw", "Power ranking"]);
   const content = `
 <header class="page-header">
   <h1>${icon("trophy")} Ennusteet</h1>
-  <p class="subtitle">Jos playoffit alkaisivat tänään · tilanne ${asOfDate ? escapeHtml(humanDate(asOfDate)) : ""}${
-    hasOdds ? ` · ennuste ${escapeHtml(humanDate(simRows[0].as_of))}` : ""
+  <p class="subtitle">${
+    hasOdds
+      ? `Ennuste ${shortDate(simRows[0].as_of)}${previous.length ? ` · muutokset verrattuna ${shortDate(previous[0].as_of)} ennusteeseen` : ""}`
+      : `Tilanne ${asOfDate ? escapeHtml(humanDate(asOfDate)) : ""}`
   }</p>
 </header>
+<div class="enn">
 ${
   hasOdds
-    ? tabs("top", [["bk", "Playoff-bracket"], ["fc", "Kausiennuste"], ...(powerHtml ? [["pw", "Power ranking"] as [string, string]] : [])]) +
-      pane("top", "bk", bracketHtml, true) +
-      pane("top", "fc", renderSeasonForecast(round1X, rows, simRows), false) +
+    ? tabs("top", topTabs, "standings-tab", active === "jk" && teamHtml ? 1 : 0) +
+      pane(
+        "top",
+        "po",
+        `<div class="enn-grid"><div>${renderOdds(ctx, simRows, previous)}</div><aside>${renderMovers(ctx, simRows, previous)}${renderBigGames(ctx, tonight)}</aside></div>
+<h3 class="roster-group-title">Taulukko</h3>${standingsHtml}`,
+        active === "po" || !teamHtml,
+      ) +
+      (teamHtml ? pane("top", "jk", teamHtml, active === "jk") : "") +
       (powerHtml ? pane("top", "pw", powerHtml, false) : "")
-    : bracketHtml
+    : standingsHtml
 }
 ${hasOdds ? renderForecastInfo(simRows) : ""}
+</div>
 ${TAB_SCRIPT}
 `;
 

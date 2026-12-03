@@ -48,6 +48,20 @@ def test_opponent_odds_match_round_odds():
     assert all(first[(b, a, rnd)] == p for (a, b, rnd), p in first.items())
 
 
+def test_tonight_odds_average_back_to_the_playoff_odds():
+    schedule = _schedule()
+    day = next(g["date"] for g in schedule if not g["finished"])
+    games = []
+    rows = simulate_season([], schedule, DIVISIONS, dt.date.fromisoformat(day), sims=4000, games=games)
+    tonight = {g["id"] for g in schedule if g["date"] == day and not g["finished"]}
+    assert {g["game_id"] for g in games} == tonight and len(games) == 32 * len(tonight)
+    p = {r["abbrev"]: r["p_playoffs"] for r in rows}
+    for g in games:
+        assert min(g["p_home_win"], g["p_away_win"]) - 0.001 <= p[g["abbrev"]] <= max(g["p_home_win"], g["p_away_win"]) + 0.001
+    own = [g for g in games if g["abbrev"] == g["home"]]
+    assert sum(g["p_hreg"] - g["p_areg"] for g in own) > 0  # winning helps
+
+
 def test_fetch_schedule_reads_scores_and_states():
     class Fake:
         def club_schedule_season(self, abbrev):

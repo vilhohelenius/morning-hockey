@@ -254,6 +254,10 @@ def sync_standings(client: D1Client, page) -> int:
             ]
             client.execute(_UPSERT_STANDINGS_SQL, params)
             count += 1
+    # Own table (created here) so no manual ALTER of standings_rows is needed.
+    client.execute("CREATE TABLE IF NOT EXISTS team_clinch (abbrev TEXT PRIMARY KEY, clinch TEXT NOT NULL)")
+    _insert_rows(client, "team_clinch", ["abbrev", "clinch"],
+                 [{"abbrev": r.abbrev, "clinch": r.clinch} for d in page.divisions for r in d.rows])
     return count
 
 

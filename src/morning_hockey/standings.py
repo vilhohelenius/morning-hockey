@@ -31,6 +31,7 @@ class StandingsRow:
     points: int
     goal_differential: int
     qualified: bool
+    clinch: str = ""  # NHL clinchIndicator: x/y/z/p clinched, e eliminated
 
 
 @dataclass(frozen=True)
@@ -73,6 +74,7 @@ def _row(raw: dict) -> StandingsRow:
         points=raw["points"],
         goal_differential=raw["goalDifferential"],
         qualified=is_qualified(division_rank, wildcard_rank),
+        clinch=raw.get("clinchIndicator", ""),
     )
 
 
