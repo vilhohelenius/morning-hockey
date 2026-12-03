@@ -36,6 +36,7 @@ import {
   tiedWatchIds,
 } from "../_shared/xg";
 import { fetchGameWinProb, winProbInfoText, winProbStatRow, type GameWinProb } from "../_shared/winProb";
+import { renderGameScore, renderOnIceTable, renderXgShare } from "../_shared/playerReport";
 import { renderMatchTimeline } from "../_shared/matchTimeline";
 import { computeFormGuide, type FormGuideEntry } from "../_shared/formGuide";
 import { icon, escapeHtml, finalTypeShort, helsinkiParts, humanDate, nationalityFlag, positionTag } from "../_shared/format";
@@ -384,7 +385,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   let awayRanked: TeamRosterSkaterRow[] = [];
   let homeRanked: TeamRosterSkaterRow[] = [];
   let goalieGsax = new Map<number, number>();
-  let playerXg: Awaited<ReturnType<typeof fetchGamePlayerXg>> = { ixg: new Map(), gsax: new Map(), xgfPct: new Map(), xgfPct5v5: new Map() };
+  let playerXg: Awaited<ReturnType<typeof fetchGamePlayerXg>> = { ixg: new Map(), gsax: new Map(), xgfPct: new Map(), xgfPct5v5: new Map(), onice: new Map() };
 
   if (game.is_finished || isLive(game)) {
     ({ box, fetchError } = await getBoxScore(db, game));
@@ -564,7 +565,7 @@ ${
       ? `<p class="empty-note">Ottelun tarkkoja tietoja ei juuri nyt saatu. Yritä myöhemmin uudelleen.</p>`
       : box
         ? `
-<section class="team-detail">
+<section class="team-detail game-report">
   <div class="team-detail-body">
     <div class="tp-section">
       <p class="tp-section-title">Ottelun kulku</p>
@@ -582,24 +583,41 @@ ${
   </div>
 </section>
 
+<h2 class="section-title">Pelaajatilastot</h2>
 <div class="roster-team-picker toggle-group">
   <button type="button" class="toggle-segment active" data-team="away">${escapeHtml(game.away_abbrev)}</button>
   <button type="button" class="toggle-segment" data-team="home">${escapeHtml(game.home_abbrev)}</button>
 </div>
-<div class="roster-team-section" data-team="away">
-  <section>
-    <h2 class="section-title"><img src="${escapeHtml(game.away_logo)}" alt="" class="nav-icon">${escapeHtml(game.away_name)}</h2>
-    ${renderSkaterTable(box.awaySkaters, playerXg)}
-    ${box.awayGoalies.length ? renderGoalieTable(box.awayGoalies, playerXg.gsax) : ""}
-  </section>
-</div>
-<div class="roster-team-section is-hidden" data-team="home">
-  <section>
-    <h2 class="section-title"><img src="${escapeHtml(game.home_logo)}" alt="" class="nav-icon">${escapeHtml(game.home_name)}</h2>
-    ${renderSkaterTable(box.homeSkaters, playerXg)}
-    ${box.homeGoalies.length ? renderGoalieTable(box.homeGoalies, playerXg.gsax) : ""}
-  </section>
+${
+  playerXg.onice.size
+    ? `
+<div class="player-view-picker toggle-group">
+  <button type="button" class="toggle-segment active" data-pview="own">Yksilö</button>
+  <button type="button" class="toggle-segment" data-pview="onice">Kentällä</button>
 </div>`
+    : ""
+}
+${(["away", "home"] as const)
+  .map((side) => {
+    const skaters = box[`${side}Skaters`];
+    const goalies = box[`${side}Goalies`];
+    return `
+<div class="roster-team-section${side === "home" ? " is-hidden" : ""}" data-team="${side}">
+  <section>
+    <h3 class="section-title"><img src="${escapeHtml(game[`${side}_logo`])}" alt="" class="nav-icon">${escapeHtml(game[`${side}_name`])}</h3>
+    <div class="player-view-section" data-pview="own">${renderSkaterTable(skaters, { ixg: playerXg.ixg, xgfPct: new Map(), xgfPct5v5: new Map() })}</div>
+    ${playerXg.onice.size ? `<div class="player-view-section is-hidden" data-pview="onice">${renderOnIceTable(skaters, playerXg.onice)}</div>` : ""}
+    ${goalies.length ? renderGoalieTable(goalies, playerXg.gsax) : ""}
+  </section>
+</div>`;
+  })
+  .join("")}
+${(() => {
+  const [awayColor, homeColor] = jerseyColors(game.away_abbrev, game.home_abbrev);
+  const away = { abbrev: game.away_abbrev, color: awayColor, skaters: box.awaySkaters };
+  const home = { abbrev: game.home_abbrev, color: homeColor, skaters: box.homeSkaters };
+  return `<div class="game-duo">${playerXg.onice.size ? renderXgShare(away, home, playerXg.onice) : ""}${renderGameScore(away, home)}</div>`;
+})()}`
         : ""
 }
 `;

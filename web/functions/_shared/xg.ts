@@ -4,6 +4,7 @@
 // rows. A player/game without rows (before the backfill, or the sync hasn't
 // processed that game yet) just gets no xG value rather than a zero.
 
+import type { OnIce } from "./playerReport";
 import type { Env } from "./types";
 
 // GSAx/100 below this many shots faced is mostly noise, so the maalivahti-
@@ -411,12 +412,12 @@ export const fetchGoaliesSeasonGsaxMap = (db: D1Database, ids: number[]) => fetc
 export async function fetchGamePlayerXg(
   db: D1Database,
   gameId: number,
-): Promise<{ ixg: Map<number, number>; gsax: Map<number, number>; xgfPct: Map<number, number>; xgfPct5v5: Map<number, number> }> {
+): Promise<{ ixg: Map<number, number>; gsax: Map<number, number>; xgfPct: Map<number, number>; xgfPct5v5: Map<number, number>; onice: Map<number, OnIce> }> {
   try {
     const [s, g, o] = await Promise.all([
       db.prepare("SELECT player_id, xg AS v FROM skater_game_xg WHERE game_id = ?").bind(gameId).all<{ player_id: number; v: number }>(),
       db.prepare("SELECT player_id, xga - goals_against AS v FROM goalie_game_xg WHERE game_id = ?").bind(gameId).all<{ player_id: number; v: number }>(),
-      db.prepare("SELECT player_id, xgf, xga, xgf_5v5, xga_5v5 FROM skater_game_onice_xg WHERE game_id = ?").bind(gameId).all<{ player_id: number; xgf: number; xga: number; xgf_5v5: number; xga_5v5: number }>(),
+      db.prepare("SELECT player_id, toi_sec, toi_5v5_sec, xgf, xga, xgf_5v5, xga_5v5 FROM skater_game_onice_xg WHERE game_id = ?").bind(gameId).all<{ player_id: number; toi_sec: number; toi_5v5_sec: number; xgf: number; xga: number; xgf_5v5: number; xga_5v5: number }>(),
     ]);
     const pct = (key: "xgf" | "xgf_5v5", against: "xga" | "xga_5v5") =>
       new Map(o.results.flatMap((r) => { const v = xgfPct(r[key], r[against]); return v === null ? [] : [[r.player_id, v] as [number, number]]; }));
@@ -425,10 +426,11 @@ export async function fetchGamePlayerXg(
       gsax: new Map(g.results.map((r) => [r.player_id, r.v])),
       xgfPct: pct("xgf", "xga"),
       xgfPct5v5: pct("xgf_5v5", "xga_5v5"),
+      onice: new Map(o.results.map((r) => [r.player_id, { sec: r.toi_sec, sec5: r.toi_5v5_sec, xgf: r.xgf, xga: r.xga, xgf5: r.xgf_5v5, xga5: r.xga_5v5 }])),
     };
   } catch (error) {
     console.error(`Game player xG lookup failed for ${gameId}:`, error);
-    return { ixg: new Map(), gsax: new Map(), xgfPct: new Map(), xgfPct5v5: new Map() };
+    return { ixg: new Map(), gsax: new Map(), xgfPct: new Map(), xgfPct5v5: new Map(), onice: new Map() };
   }
 }
 

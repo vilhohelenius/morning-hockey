@@ -91,6 +91,17 @@
     });
   });
   wirePillToggle(".roster-team-picker", ".roster-team-section", "team", ".toggle-segment");
+  wirePillToggle(".player-view-picker", ".player-view-section", "pview", ".toggle-segment");
+  wirePillToggle(".xgshare-picker", ".xgshare-section", "strength", ".toggle-segment");
+  wirePillToggle(".gs-team-picker", ".gs-team-section", "team", ".toggle-segment");
+  document.querySelectorAll(".xgshare-highlight").forEach(function (select) {
+    select.addEventListener("change", function () {
+      document.querySelectorAll(".xgshare-dot").forEach(function (dot) {
+        dot.classList.toggle("is-dimmed", !!select.value && dot.dataset.player !== select.value);
+        dot.classList.toggle("is-picked", dot.dataset.player === select.value);
+      });
+    });
+  });
 
   // Dashboard day browser: yesterday..+3 days panels are all rendered
   // server-side (index.ts), so the arrows just switch which one is visible.
