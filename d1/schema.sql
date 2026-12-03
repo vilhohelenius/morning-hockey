@@ -727,3 +727,10 @@ CREATE TABLE IF NOT EXISTS skater_point_streaks (
     end_date TEXT NOT NULL,
     PRIMARY KEY (player_id, kind)
 );
+
+-- Per-game shot list for the game page's shot map / xG chart (also created by sync_xg).
+CREATE TABLE IF NOT EXISTS game_shot_maps (
+    game_id INTEGER PRIMARY KEY,
+    data TEXT NOT NULL -- JSON [[team_id, shooter_id, x, y, period, game_sec, xg, "g"|"s"|"m", skaters, opp_skaters], ...]
+);
+CREATE INDEX IF NOT EXISTS idx_onice_team_season ON skater_game_onice_xg (team_id, season);

@@ -28,6 +28,7 @@ import {
   fetchPrevSeasonPoints,
   fetchSkatersOnIcePctMap,
   fetchTeamSeasonXg,
+  TEAM_IDS,
   formatGsax,
   formatPct,
   teamXgfRanks,
@@ -37,6 +38,7 @@ import {
 } from "../_shared/xg";
 import { fetchGameWinProb, winProbInfoText, winProbStatRow, type GameWinProb } from "../_shared/winProb";
 import { renderGameScore, renderOnIceTable, renderXgShare } from "../_shared/playerReport";
+import { fetchShotMap, renderShotMap, renderXgFlow, type Shot } from "../_shared/shotCharts";
 import { renderMatchTimeline } from "../_shared/matchTimeline";
 import { computeFormGuide, type FormGuideEntry } from "../_shared/formGuide";
 import { icon, escapeHtml, finalTypeShort, helsinkiParts, humanDate, nationalityFlag, positionTag } from "../_shared/format";
@@ -387,12 +389,15 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   let goalieGsax = new Map<number, number>();
   let playerXg: Awaited<ReturnType<typeof fetchGamePlayerXg>> = { ixg: new Map(), gsax: new Map(), xgfPct: new Map(), xgfPct5v5: new Map(), onice: new Map() };
 
+  let shots: Shot[] = [];
+
   if (game.is_finished || isLive(game)) {
     ({ box, fetchError } = await getBoxScore(db, game));
     if (game.is_finished) {
       youtubeUrl = await resolveHighlightsUrl(db, context.env, game);
       const gameXg = await fetchGameTeamXg(db, game.game_id, game.away_abbrev, game.home_abbrev);
       playerXg = await fetchGamePlayerXg(db, game.game_id);
+      shots = await fetchShotMap(db, game.game_id);
       if (gameXg) xgRows = teamXgStatRows(gameXg.away, gameXg.home, true);
     }
   } else {
@@ -583,6 +588,14 @@ ${
   </div>
 </section>
 
+${(() => {
+  if (!shots.length) return "";
+  const [awayColor, homeColor] = jerseyColors(game.away_abbrev, game.home_abbrev);
+  const away = { abbrev: game.away_abbrev, color: awayColor, skaters: box.awaySkaters };
+  const home = { abbrev: game.home_abbrev, color: homeColor, skaters: box.homeSkaters };
+  const homeId = TEAM_IDS[game.home_abbrev];
+  return `<div class="game-duo">${renderShotMap(shots, homeId, away, home)}${renderXgFlow(shots, homeId, away, home)}</div>`;
+})()}
 <h2 class="section-title">Pelaajatilastot</h2>
 <div class="roster-team-picker toggle-group">
   <button type="button" class="toggle-segment active" data-team="away">${escapeHtml(game.away_abbrev)}</button>

@@ -94,6 +94,33 @@
   wirePillToggle(".player-view-picker", ".player-view-section", "pview", ".toggle-segment");
   wirePillToggle(".xgshare-picker", ".xgshare-section", "strength", ".toggle-segment");
   wirePillToggle(".gs-team-picker", ".gs-team-section", "team", ".toggle-segment");
+  document.querySelectorAll(".shotmap").forEach(function (map) {
+    var groups = map.querySelectorAll(".shotmap-chips");
+    var player = map.querySelector(".shotmap-player");
+    function apply() {
+      var active = {};
+      groups.forEach(function (g) {
+        active[g.dataset.filter] = Array.prototype.map.call(g.querySelectorAll(".day-pill.active"), function (p) { return p.dataset.value; });
+      });
+      map.querySelectorAll(".shot").forEach(function (shot) {
+        var d = shot.dataset;
+        var show = (!active.str[0] || d.str === active.str[0]) && (!active.period[0] || d.period === active.period[0]) &&
+          active.result.indexOf(d.result) !== -1 && (!player.value || d.player === player.value);
+        shot.style.display = show ? "" : "none";
+      });
+    }
+    groups.forEach(function (g) {
+      g.querySelectorAll(".day-pill").forEach(function (pill) {
+        pill.addEventListener("click", function () {
+          if (g.hasAttribute("data-multi")) pill.classList.toggle("active");
+          else g.querySelectorAll(".day-pill").forEach(function (p) { p.classList.toggle("active", p === pill); });
+          g.querySelectorAll(".day-pill").forEach(function (p) { p.setAttribute("aria-pressed", p.classList.contains("active")); });
+          apply();
+        });
+      });
+    });
+    player.addEventListener("change", apply);
+  });
   document.querySelectorAll(".xgshare-highlight").forEach(function (select) {
     select.addEventListener("change", function () {
       document.querySelectorAll(".xgshare-dot").forEach(function (dot) {

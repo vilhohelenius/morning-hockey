@@ -11,6 +11,7 @@ shipped models (xg/), and writes per-game skater/goalie rows to D1.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 
 import requests
@@ -22,6 +23,7 @@ from .winprob.inputs import compute_wp_inputs
 from .winprob.sync import sync_win_probabilities, sync_wp_inputs
 from .xg.onice import onice_game
 from .xg.shift_source import html_shifts, toi_matches
+from .xg.shot_map import shot_map
 
 _FINISHED_STATES = {"OFF", "FINAL"}
 # Upper bound on regular-season game numbers: 32 teams x 84 games / 2 from 2026-27
@@ -147,6 +149,32 @@ def _process_onice(client: NHLClient, d1: D1Client, game_ids: list[int]) -> int:
     return done
 
 
+def _sync_shot_maps(client: NHLClient, d1: D1Client) -> int:
+    """Fills game_shot_maps for current-season games that have xG but no shot list,
+    newest first, so a new season or this table's first run catches up by itself."""
+    d1.execute("CREATE TABLE IF NOT EXISTS game_shot_maps (game_id INTEGER PRIMARY KEY, data TEXT NOT NULL)")
+    # team page's player map filters by team; without this it scans the whole season
+    d1.execute("CREATE INDEX IF NOT EXISTS idx_onice_team_season ON skater_game_onice_xg (team_id, season)")
+    game_ids = query_game_ids(
+        d1,
+        "SELECT DISTINCT game_id FROM team_game_xg WHERE season = (SELECT MAX(season) FROM team_game_xg) "
+        "AND game_id NOT IN (SELECT game_id FROM game_shot_maps) ORDER BY game_id DESC LIMIT ?",
+        [_MAX_PER_RUN],
+    )
+    done = 0
+    for game_id in game_ids:
+        try:
+            shots = shot_map(client.play_by_play(game_id))
+        except requests.HTTPError as error:
+            print(f"Skipping {game_id}: {error}")
+            continue
+        if shots:
+            d1.execute("INSERT OR REPLACE INTO game_shot_maps (game_id, data) VALUES (?, ?)",
+                       [game_id, json.dumps(shots, separators=(",", ":"))])
+            done += 1
+    return done
+
+
 def wp_input_games(d1: D1Client, season: int | None = None) -> list[int]:
     """Games with team xG rows but no win-probability inputs yet; season None = the latest season, newest first."""
     if season is None:
@@ -204,6 +232,10 @@ def run() -> None:
     print(f"Synced xG for {done} game(s) to D1.")
     if not (args.backfill or args.backfill_teams):
         print(f"Synced on-ice xG for {_process_onice(NHLClient(), d1, unprocessed_onice_games(d1))} game(s) to D1.")
+        try:
+            print(f"Synced shot maps for {_sync_shot_maps(NHLClient(), d1)} game(s) to D1.")
+        except Exception as error:
+            print(f"Shot map step skipped: {error}")
         try:  # no-op-safe: a missing table or data must not fail the digest run
             wp_done = _process_wp_inputs(NHLClient(), d1, wp_input_games(d1))
             print(f"Win probability: {sync_win_probabilities(d1, bool(done or wp_done))} upcoming game(s) predicted.")

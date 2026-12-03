@@ -51,3 +51,13 @@ def test_team_rows_mirror_each_other_and_match_skater_totals():
     assert home["xgf_5v5"] == away["xga_5v5"] and away["xgf_5v5"] == home["xga_5v5"]
     assert abs(home["xgf"] + away["xgf"] - sum(r["xg"] for r in skaters)) < 1e-6
     assert 0 < home["xgf_5v5"] <= home["xgf"] and 0 < away["xgf_5v5"] <= away["xgf"]
+
+
+def test_shot_map_keeps_y_sign_in_attacking_frame(monkeypatch):
+    from morning_hockey.xg import shot_map as module
+    shots = pd.DataFrame([{"eventId": 1, "teamId": 6, "shooterId": 8, "x": 70, "period": 1, "gameSec": 30,
+                           "xg_skater": 0.12345, "goal": 0, "onGoal": 1, "shooterSkaters": 5, "defenderSkaters": 4}])
+    monkeypatch.setattr(module, "shot_probabilities", lambda _: shots)
+    # raw coordinates point the other way, so both axes must be flipped
+    pbp = {"plays": [{"eventId": 1, "details": {"xCoord": -70, "yCoord": 12}}]}
+    assert module.shot_map(pbp) == [[6, 8, 70, -12, 1, 30, 0.123, "s", 5, 4]]
