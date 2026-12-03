@@ -214,6 +214,8 @@ const TEAM_IDS: Record<string, number> = {
   NSH: 18, NYI: 2, NYR: 3, OTT: 9, PHI: 4, PIT: 5, SEA: 55, SJS: 28, STL: 19, TBL: 14, TOR: 10, UTA: 68, VAN: 23, VGK: 54, WPG: 52, WSH: 15,
 };
 
+export const TEAM_ABBREVS = Object.keys(TEAM_IDS);
+
 export interface TeamXg {
   xgf: number;
   xga: number;

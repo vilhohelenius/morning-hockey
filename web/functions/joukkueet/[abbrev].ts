@@ -16,6 +16,7 @@
 // someone visits it, unlike the original team.html, which only linked
 // games nightly-digest.yml happened to pre-build a report for.
 
+import { fetchTeamPlayerScatter, renderScatter } from "../_shared/scatter";
 import { fetchGoaliesSeasonGsaxMap, fetchLeagueTeamXg, fetchSkatersSeasonXg,rankBadge as badge, rankIn, teamIdOf, type TeamXg, xgfPct } from "../_shared/xg";
 import { currentUsername } from "../_shared/auth";
 import { icon, escapeHtml, renderFavStar, renderGameRow, teamHeroBackgroundStyle } from "../_shared/format";
@@ -183,6 +184,8 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   const teamXg = teamId !== undefined ? (leagueXg.get(teamId) ?? null) : null;
   const { results: allSeasonStats } = await db.prepare("SELECT * FROM team_season_stats").all<TeamSeasonStatsRow>();
 
+  const playerMap = teamId !== undefined ? await fetchTeamPlayerScatter(db, teamId, skaters).catch(() => null) : null;
+
   const username = currentUsername(context.request);
   const isFavoriteTeam = username
     ? !!(await db.prepare("SELECT 1 FROM favorite_teams WHERE username = ? AND team_abbrev = ?").bind(username, abbrev).first())
@@ -257,6 +260,7 @@ ${renderDivisionTable(division, abbrev)}
 
 ${skaters.length ? renderRosterSkaterTable(skaters, `${icon("puck")} Rosteri`, false, undefined, skaterXg) : ""}
 ${goalies.length ? renderRosterGoalieTable(goalies, `${icon("goal")} Maalivahdit`, false, undefined, goalieGsax) : ""}
+${playerMap?.points.length ? `<section><h2 class="section-title">Pelaajakartta · xG kentällä / 60 min</h2>${renderScatter("players", playerMap.points, playerMap.league)}</section>` : ""}
 </div>
 </div>
 `;

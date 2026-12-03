@@ -15,6 +15,7 @@
 // render-everything-once pattern as the day-picker/team-games-picker.
 
 import { favoriteTeamAbbrevs } from "./_shared/auth";
+import { fetchTeamScatterPoints, renderScatter } from "./_shared/scatter";
 import { computeDivisionPointsRace } from "./_shared/divisionPoints";
 import { icon, abbreviatedName, escapeHtml, teamLogoUrl, shortDate } from "./_shared/format";
 import { renderLayout } from "./_shared/layout";
@@ -154,19 +155,27 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   const divisionsJson = JSON.stringify(divisions).replace(/<\//g, "<\\/");
   const skatersJson = JSON.stringify(skaters).replace(/<\//g, "<\\/");
 
+  const scatterPoints = await fetchTeamScatterPoints(db, new Map(standings.map((r) => [r.abbrev, r.name]))).catch(() => []);
+
   const content = `
 <header class="page-header">
   <h1>${icon("trend")} Analytiikka</h1>
-  <p class="subtitle">Pisterace kauden ajalta</p>
+  <p class="subtitle">Joukkuekartta ja pisterace kauden ajalta</p>
 </header>
 
 <div class="analytiikka-view-picker">
-  <button type="button" class="day-pill active" data-view="teams">Joukkueet</button>
+  <button type="button" class="day-pill active" data-view="map">Joukkuekartta</button>
+  <button type="button" class="day-pill" data-view="teams">Joukkueet</button>
   <button type="button" class="day-pill" data-view="skaters">Pistepörssi</button>
   <button type="button" class="day-pill" data-view="streaks">Pisteputket</button>
 </div>
 
-<section class="analytiikka-view-section" data-view="teams">
+<section class="analytiikka-view-section" data-view="map">
+  <h2 class="section-title">xG puolesta ja vastaan</h2>
+  ${renderScatter("teams", scatterPoints)}
+</section>
+
+<section class="analytiikka-view-section is-hidden" data-view="teams">
   <div class="division-picker">
     ${picker}
   </div>
