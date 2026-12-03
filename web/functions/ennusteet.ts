@@ -402,9 +402,13 @@ function gameCard(ctx: Ctx, rows: Map<string, GameRow>): string {
   const home = rows.get(g.home);
   const away = rows.get(g.away);
   if (!home || !away || !ctx.rows.has(g.home) || !ctx.rows.has(g.away)) return "";
-  const cell = (row: GameRow, team: string, i: number) => `<b class="o${i}">${odds(ctx, team, outcomes(row, team)[i], "playoffs")}%</b>`;
-  const lines = ["Voitto", "JA/VL-tappio", "Tappio"].map((label, i) => `${cell(away, g.away, i)}<small class="o${i}">${label}</small>${cell(home, g.home, i)}`).join("");
-  return `<div class="enn-card enn-game" style="--away:${color(g.away)};--home:${color(g.home)}">${side(ctx, g.away)}<div class="enn-when"><b>${startTime(g.start_utc)}</b><small>heilahdus ${Math.round(swing(home, away) * 100)}%</small></div>${side(ctx, g.home)}${lines}</div>`;
+  const cell = (row: GameRow, team: string, i: number) => {
+    const p = outcomes(row, team)[i];
+    // Colour follows the odds themselves (red 0 % -> amber -> green 100 %), not the result.
+    return `<b style="--h:${Math.round(p * 120)}">${odds(ctx, team, p, "playoffs")}%</b>`;
+  };
+  const lines = ["Voitto", "JA/VL-tappio", "Tappio"].map((label, i) => `${cell(away, g.away, i)}<small>${label}</small>${cell(home, g.home, i)}`).join("");
+  return `<div class="enn-card enn-game" style="--away:${color(g.away)};--home:${color(g.home)}">${side(ctx, g.away)}<div class="enn-when"><b>${startTime(g.start_utc)}</b><small>panos ${Math.round(swing(home, away) * 100)} %-yks.</small></div>${side(ctx, g.home)}${lines}</div>`;
 }
 
 function renderBigGames(ctx: Ctx, tonight: Tonight): string {
@@ -420,7 +424,7 @@ function renderBigGames(ctx: Ctx, tonight: Tonight): string {
     .slice(0, 3)
     .map((x) => gameCard(ctx, x.rows))
     .join("");
-  return cards ? `<div><h3 class="roster-group-title">Illan isot pelit</h3><p class="pf-note">Playoff-todennäköisyys kunkin lopputuloksen jälkeen. Suurin heilahdus ensin.</p></div>${cards}` : "";
+  return cards ? `<div><h3 class="roster-group-title">Illan isot pelit</h3><p class="pf-note">Playoff-todennäköisyys kunkin lopputuloksen jälkeen. Panos: kuinka paljon voiton ja varsinaisen peliajan tappion välinen ero enimmillään on jommallakummalla joukkueella. Suurin panos ensin.</p></div>${cards}` : "";
 }
 
 // Tonight's games from one team's point of view: its own game, then the others that move its odds.
@@ -446,7 +450,7 @@ function renderAffecting(ctx: Ctx, tonight: Tonight, abbrev: string, base: numbe
     })
     .join("");
   if (!own && !others) return "";
-  return `${own ? `<h3 class="roster-group-title">Illan oma peli</h3>${own}` : ""}${
+  return `${own ? `<h3 class="roster-group-title">Illan oma peli</h3><p class="pf-note">Playoff-todennäköisyys kunkin lopputuloksen jälkeen. Panos: suurempi kahden joukkueen voitto–tappio-eroista.</p>${own}` : ""}${
     others ? `<h3 class="roster-group-title">Muut pelit, jotka vaikuttavat: ${escapeHtml(abbrev)}</h3>${others}` : ""
   }`;
 }
