@@ -74,6 +74,7 @@
   wirePillToggle(".player-filter-picker", ".player-filter-section", "filter");
   wirePillToggle(".division-picker", ".division-chart-section", "division");
   wirePillToggle(".analytiikka-view-picker", ".analytiikka-view-section", "view");
+  wirePillToggle(".hub-list-picker", ".hub-list-section", "list");
   wirePillToggle(".streak-picker", ".streak-section", "streak");
   wirePillToggle(".sarjataulukko-view-picker", ".sarjataulukko-view-section", "view");
   wirePillToggle(".standings-tab-picker", ".standings-tab-section", "tab", ".standings-tab");

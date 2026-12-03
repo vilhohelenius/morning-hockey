@@ -33,16 +33,13 @@ const NAV_ARCHIVE = { key: "archive", href: "/arkisto", label: `${icon("archive"
 const NAV_SETTINGS = { key: "settings", href: "/omat", label: `${icon("settings")}Asetukset` };
 
 const STATS_PAGES = [
-  { key: "league_stats", href: "/tilastot", label: "Pistepörssi" },
-  { key: "goalie_stats", href: "/maalivahtiporssi", label: "Maalivahtipörssi" },
+  { key: "stats_hub", href: "/tilastot", label: "Yleiskatsaus" },
   { key: "suomiporssi", href: "/suomiporssi", label: "Suomipörssi" },
   { key: "yon_suomalaiset", href: "/yon-suomalaiset", label: "Yön suomalaiset" },
 ];
 
-const ANALYTICS_PAGES = [
-  { key: "xstats", href: "/odotetut", label: "Edistyneet tilastot" },
-  { key: "analytics", href: "/analytiikka", label: "Analytiikka" },
-];
+// Reached through the Tilastot hub, not listed in the menu themselves.
+const HUB_SUBPAGES = ["league_stats", "goalie_stats", "xstats", "analytics"];
 
 const NAV_TEAMS = { key: "teams", href: "/joukkueet", label: `${icon("jersey")}Joukkueet` };
 
@@ -90,7 +87,7 @@ function navGroup(
 // (desktop, which has no .topbar at all -- see style.css's 860px media
 // query). Both instances share this exact markup; app.js finds them with
 // querySelectorAll and drives each independently, so no unique ids needed.
-function renderPlayerSearch(): string {
+export function renderPlayerSearch(): string {
   return `
       <div class="player-search" data-player-search>
         <div class="player-search-field">
@@ -143,8 +140,7 @@ ${["TBL", "TOR", "NSH"].map((t) => `<link rel="preload" as="image" href="https:/
       ${navLink(NAV_HOME, activePage)}
       ${navLink(NAV_FAVORITES, activePage)}
       ${navLink(NAV_STANDINGS, activePage)}
-      ${navGroup("stats", `${icon("trend")}Tilastot`, STATS_PAGES, activePage)}
-      ${navGroup("analytics", `${icon("analytics")}Analytiikka`, ANALYTICS_PAGES, activePage)}
+      ${navGroup("stats", `${icon("trend")}Tilastot`, STATS_PAGES, HUB_SUBPAGES.includes(activePage) ? "stats_hub" : activePage)}
       ${navLink(NAV_TEAMS, activePage)}
       ${navGroup("games", `${icon("calendar")}Pelit`, GAME_PAGES, activePage)}
       ${navLink(NAV_PLAYOFFS, activePage)}

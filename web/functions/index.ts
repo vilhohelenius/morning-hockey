@@ -487,7 +487,7 @@ ${favoriteTeamsHtml}
 
 ${statTeaserTable(`${flagImg("fi")} Suomipörssin kärki`, finSkaters.map((r, i) => renderFinnishSkaterRow(r, i + 1)), "Ei tilastoituja suomalaispelaajia vielä.", "/suomiporssi", "Koko Suomipörssi →", teamHeroBackgroundStyle("NYR", false))}
 
-${statTeaserTable(`${icon("trend")} NHL:n kärkipörssi`, leagueSkaters.map((r, i) => renderLeagueSkaterRow(r, i + 1)), "Ei tilastoituja pelaajia vielä.", "/tilastot", "Koko Tilastot →", teamHeroBackgroundStyle("NHL", false))}
+${statTeaserTable(`${icon("trend")} NHL:n kärkipörssi`, leagueSkaters.map((r, i) => renderLeagueSkaterRow(r, i + 1)), "Ei tilastoituja pelaajia vielä.", "/pisteporssi", "Koko pörssi →", teamHeroBackgroundStyle("NHL", false))}
 
 ${upcomingHtml}
 </div>
