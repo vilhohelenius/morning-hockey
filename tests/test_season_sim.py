@@ -45,7 +45,11 @@ def test_opponent_odds_match_round_odds():
             dropped = 0.005 * (31 - len(ps)) + 0.002  # left-out rows and rounding
             assert -0.002 <= r[key] - sum(ps) <= dropped
     first = {(o["abbrev"], o["opponent"], o["round"]): o["p"] for o in opponents}
-    assert all(first[(b, a, rnd)] == p for (a, b, rnd), p in first.items())
+    assert all(first.get((b, a, rnd), p) == p for (a, b, rnd), p in first.items())
+    # long shots keep their likeliest opponents even under the storage limit
+    for r in rows:
+        if r["p_playoffs"] >= 0.002:
+            assert any(o["abbrev"] == r["abbrev"] and o["round"] == 1 for o in opponents)
 
 
 def test_tonight_odds_average_back_to_the_playoff_odds():

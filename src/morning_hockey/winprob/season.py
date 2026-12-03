@@ -32,7 +32,7 @@ _GAMES_TABLE = """CREATE TABLE IF NOT EXISTS season_sim_games (
     start_utc TEXT NOT NULL, home TEXT NOT NULL, away TEXT NOT NULL, abbrev TEXT NOT NULL,
     p_home_win REAL NOT NULL, p_away_win REAL NOT NULL, p_hreg REAL NOT NULL, p_hot REAL NOT NULL,
     p_aot REAL NOT NULL, p_areg REAL NOT NULL, PRIMARY KEY (season, game_id, abbrev))"""
-MIN_OPPONENT_P = 0.005  # rarer playoff matchups are not stored (D1 writes)
+MIN_OPPONENT_P = 0.005  # rarer playoff matchups are not stored (D1 writes), except a team's top 3
 
 
 def fetch_schedule(client: NHLClient, abbrevs: list[str]) -> list[dict]:
@@ -131,10 +131,13 @@ def simulate_season(history: list[dict], schedule: list[dict], divisions: dict[s
     power = power_scores(state, abbrevs, season, today)
     if opponents is not None:
         meet = sim["opponents"]
+        # A long shot's matchups all fall under the limit: keep its three likeliest anyway.
+        third = np.sort(meet, axis=2)[:, :, -3:-2]
+        keep = (meet >= MIN_OPPONENT_P) | ((meet >= third) & (meet > 0))
         opponents.extend(
             {"season": season, "as_of": today.isoformat(), "abbrev": abbrevs[i], "round": int(r) + 1,
              "opponent": abbrevs[j], "p": round(float(meet[r, i, j]), 4)}
-            for r, i, j in zip(*np.nonzero(meet >= MIN_OPPONENT_P))
+            for r, i, j in zip(*np.nonzero(keep))
         )
     for k, n, hits in zip(tonight, *sim["watch"]):
         g = rem[k]

@@ -482,7 +482,8 @@ ${grid}<text x="30" y="146">${shortDate(first.as_of)}</text><text x="${W - 6}" y
 const ROUNDS = ["1. kierros", "2. kierros", "Konf.finaali", "Finaali"];
 
 function renderOpponents(ctx: Ctx, s: SimRow, opponents: Opponent[]): string {
-  if (!opponents.length) return "";
+  // No rows for a long shot = never made it in any simulation; otherwise the data is missing.
+  if (!opponents.length && s.p_playoffs >= 0.005) return "";
   const reach = [s.p_playoffs, s.p_round2, s.p_conf_final, s.p_final];
   const clinch = ctx.clinch.get(s.abbrev) ?? "";
   const bar = (mark: string, p: number, text: string, tc: string) =>
