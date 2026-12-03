@@ -57,9 +57,8 @@ import type {
 
 const FORM_GUIDE_WINDOW = 5;
 
-// A team with no synced season_stats row yet (very early preseason) gets
-// zero-valued stats instead of hiding the whole section -- per request,
-// "tyhjät tilastot" should render as 0, not disappear.
+// A team with no synced season_stats row yet (very early preseason) gets an
+// empty row so the section doesn't disappear; games_played 0 renders as "–".
 function emptySeasonStats(abbrev: string): TeamSeasonStatsRow {
   return {
     team_abbrev: abbrev,
@@ -230,10 +229,14 @@ function renderStatBarRows(rows: TeamStatRow[], awayAbbrev: string, homeAbbrev: 
           <span class="gd-stat-label">${escapeHtml(stat.label)}</span>
           <span class="gd-stat-value">${escapeHtml(stat.home_value)}</span>
         </div>
-        <div class="pts-bar">
-          <span class="pts-bar-away" style="width: ${stat.away_pct ?? 50}%; background: ${awayColor}"></span>
-          <span class="pts-bar-home" style="width: ${stat.home_pct ?? 50}%; background: ${homeColor}"></span>
-        </div>
+        ${
+          stat.away_pct !== undefined && stat.home_pct !== undefined
+            ? `<div class="pts-bar">
+          <span class="pts-bar-away" style="width: ${stat.away_pct}%; background: ${awayColor}"></span>
+          <span class="pts-bar-home" style="width: ${stat.home_pct}%; background: ${homeColor}"></span>
+        </div>`
+            : ""
+        }
         ${
           stat.away_rank || stat.home_rank
             ? `<div class="pts-ranks">

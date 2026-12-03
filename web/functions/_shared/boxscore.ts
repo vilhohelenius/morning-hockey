@@ -158,7 +158,7 @@ export function buildTeamStats(teamGameStats: RawTeamStat[], awayScore: number, 
 
   const [goalsAwayPct, goalsHomePct] = shareSplit(awayScore, homeScore);
 
-  return [
+  const rows: TeamStatRow[] = [
     {
       label: "Maalit",
       away_value: String(awayScore),
@@ -237,6 +237,14 @@ export function buildTeamStats(teamGameStats: RawTeamStat[], awayScore: number, 
       home_pct: takeawaysHomePct,
     },
   ];
+  return rows.map(dropBarIfMissing);
+}
+
+// A bar needs both values: with one missing it would show a made-up split.
+function dropBarIfMissing(row: TeamStatRow): TeamStatRow {
+  if (row.away_value !== "–" && row.home_value !== "–") return row;
+  const { away_pct, home_pct, ...rest } = row;
+  return rest;
 }
 
 // Continuous single-bar split (away + home always fill the full bar
@@ -299,7 +307,7 @@ export function buildPreviewTeamStats(away: TeamSeasonStatsRow, home: TeamSeason
   const [gfAwayRank, gfHomeRank] = rank(gfPerGame, true);
   const [gaAwayRank, gaHomeRank] = rank(gaPerGame, false);
 
-  return [
+  const rows: TeamStatRow[] = [
     {
       label: "Ylivoima (YV%)",
       away_value: percent(away.power_play_pct),
@@ -346,6 +354,14 @@ export function buildPreviewTeamStats(away: TeamSeasonStatsRow, home: TeamSeason
       home_rank: gaHomeRank,
     },
   ];
+  // No games yet (or no season_stats row): "–", not a zero that looks real.
+  return rows.map((row) =>
+    dropBarIfMissing({
+      ...row,
+      ...(away.games_played ? {} : { away_value: "–", away_rank: undefined }),
+      ...(home.games_played ? {} : { home_value: "–", home_rank: undefined }),
+    }),
+  );
 }
 
 // ---------- Match timeline (ottelun kulku): penalties, clips, grouping ----------
