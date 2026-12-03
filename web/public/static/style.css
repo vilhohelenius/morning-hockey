@@ -6433,13 +6433,13 @@ a.pf-s { color: inherit; text-decoration: none; }
 /* Game report: shot map and cumulative xG */
 .shotmap-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .rink, .xg-flow { width: 100%; height: auto; display: block; }
-.rink-board { fill: none; stroke: var(--border); }
-.rink-line { fill: none; stroke: var(--border); stroke-width: .6; }
+.rink-board { fill: #f4f7fb; stroke: #8a929e; } /* ice stays light in dark mode too */
+.rink-line { fill: none; stroke: #9aa3af; stroke-width: .6; }
 .rink-red { fill: none; stroke: #c0392b; stroke-width: .7; }
 .rink-blue { fill: none; stroke: #2e6fd6; stroke-width: 1.2; }
-.shot { opacity: .75; }
+.shot { opacity: .75; stroke: rgba(0, 0, 0, .4); stroke-width: .4; }
 .shot-m { opacity: .35; }
-.shot-g { fill: #F5C84C; stroke: currentColor; stroke-width: .8; opacity: 1; }
+.shot-g { fill: #F5C84C; stroke: #111; stroke-width: .8; opacity: 1; }
 .flow-totals { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
 .flow-team { display: flex; align-items: center; gap: 8px; padding-bottom: 4px; border-bottom: 3px solid; }
 .flow-team.is-home { flex-direction: row-reverse; }
