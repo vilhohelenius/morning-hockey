@@ -6345,7 +6345,8 @@ a.pf-s { color: inherit; text-decoration: none; }
 .enn-opp b { text-align: right; }
 .enn-golf { color: var(--muted); }
 .enn-game, .enn-watch { display: grid; grid-template-columns: minmax(0, 1fr) 92px minmax(0, 1fr); gap: 4px; align-items: center; justify-items: stretch; text-align: center; }
-.enn-game { border-top: 4px solid; border-image: linear-gradient(90deg, var(--away) 50%, var(--home) 50%) 1; border-radius: 0; }
+.enn-game { position: relative; overflow: hidden; padding-top: 16px; }
+.enn-game::before { content: ""; position: absolute; inset: 0 0 auto; height: 5px; background: linear-gradient(90deg, var(--away) 50%, var(--home) 50%); }
 .enn-watch { grid-template-columns: minmax(0, 1fr) 30px minmax(0, 1fr); }
 .enn-side { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 0.8rem; }
 .enn-side > span { color: var(--muted); font-size: 0.7rem; }
