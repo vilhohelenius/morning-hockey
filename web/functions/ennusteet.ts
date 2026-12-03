@@ -466,7 +466,7 @@ interface HistoryPoint {
   p_playoffs: number;
 }
 
-const GOLF = `<svg class="enn-golf" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" role="img" aria-label="LABEL"><path d="M8 20V3l10 4-10 4"/><path d="M3 21h10"/><circle cx="18" cy="20" r="2"/></svg>`;
+const GOLF = `<svg class="enn-golf" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" role="img" aria-label="LABEL"><path d="M8 20V3l10 4-10 4"/><path d="M3 21h10"/><circle cx="18" cy="20" r="2"/></svg>`;
 
 function renderTrend(history: HistoryPoint[], abbrev: string): string {
   if (history.length < 2) return "";
