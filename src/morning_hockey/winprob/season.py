@@ -32,6 +32,9 @@ _GAMES_TABLE = """CREATE TABLE IF NOT EXISTS season_sim_games (
     start_utc TEXT NOT NULL, home TEXT NOT NULL, away TEXT NOT NULL, abbrev TEXT NOT NULL,
     p_home_win REAL NOT NULL, p_away_win REAL NOT NULL, p_hreg REAL NOT NULL, p_hot REAL NOT NULL,
     p_aot REAL NOT NULL, p_areg REAL NOT NULL, PRIMARY KEY (season, game_id, abbrev))"""
+# Power ranking weights: wins 30, xG 30 (all situations + 5v5), goal diff 15, goalies 15,
+# shots and defensive-zone giveaways 10 (negative: fewer is better).
+POWER_SHARES = {"win": 0.30, "xgd": 0.17, "xgd5": 0.13, "gd": 0.15, "goalie": 0.15, "sogd": 0.06, "dz": -0.04}
 MIN_OPPONENT_P = 0.005  # rarer playoff matchups are not stored (D1 writes), except a team's top 3
 
 
@@ -66,14 +69,24 @@ def series_matrix(state: WinProbState, abbrevs: list[str], season: int, day: dt.
 
 
 def power_scores(state: WinProbState, abbrevs: list[str], season: int, day: dt.date) -> np.ndarray:
-    """P(beat an average team), neutral ice and rest, minus 50 (percentage points)."""
+    """Power ranking: hand-set shares (POWER_SHARES) of league z-scores, each metric the mean of its
+    10- and 40-game averages. Shown as "P(beat an average team) - 50", with the spread taken from the
+    win probability model so the numbers stay on its scale. Not used by the simulation."""
     cols = [c for k, group in MODEL["groups"].items() if k != "context" for c in group]
-    strength = []
+    model, raw = [], []
     for a in abbrevs:
-        f = state.features(_TEAM_IDS[a], _TEAM_IDS[abbrevs[0]], season, day, {})  # relative to any fixed team
-        strength.append(sum(MODEL["coef"][c] * f[c] for c in cols))
-    z = np.array(strength) - np.mean(strength)  # linear model: vs the league average
-    return 100 / (1 + np.exp(-z)) - 50
+        team = _TEAM_IDS[a]
+        f = state.features(team, _TEAM_IDS[abbrevs[0]], season, day, {})  # also rolls the season over
+        model.append(sum(MODEL["coef"][c] * f[c] for c in cols))
+        raw.append([state.team_goalie(team) if m == "goalie" else (state.team[team][10][m] + state.team[team][40][m]) / 2
+                    for m in POWER_SHARES])
+    strength = _z(np.array(raw)) @ np.array(list(POWER_SHARES.values()))
+    return 100 / (1 + np.exp(-_z(strength) * np.std(model))) - 50
+
+
+def _z(x: np.ndarray) -> np.ndarray:
+    sd = x.std(axis=0)
+    return (x - x.mean(axis=0)) / np.where(sd > 1e-9, sd, 1)
 
 
 def simulate_season(history: list[dict], schedule: list[dict], divisions: dict[str, tuple[str, str]], today: dt.date,

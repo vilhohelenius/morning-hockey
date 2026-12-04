@@ -333,7 +333,7 @@ function renderMovers(ctx: Ctx, simRows: SimRow[], previous: SimRow[]): string {
 }
 
 // "2026-12-02" -> "2.12."
-// power = P(beat an average team, neutral ice) - 50, see winprob/season.py power_scores.
+// power = weighted team strength on a "win % vs average team - 50" scale, see winprob/season.py power_scores.
 const signed = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : "±"}${Math.abs(v).toFixed(1).replace(".", ",")}`;
 const rankMove = (d: number) =>
   d ? `<small class="move ${d > 0 ? "up" : "down"}">${d > 0 ? "▲" : "▼"}${Math.abs(d)}</small>` : `<small class="move">–</small>`;
@@ -356,7 +356,7 @@ function renderPowerRanking(ctx: Ctx, simRows: SimRow[], previous: SimRow[]): st
   };
   const rest = ranked.slice(3);
   const half = Math.ceil(rest.length / 2);
-  return `<p class="pf-note">Kuinka paljon todennäköisemmin kuin 50 % joukkue voittaisi keskivertojoukkueen neutraalissa pelissä. Perustuu viime pelien tuloksiin, maali- ja xG-eroihin, laukauksiin ja maalivahteihin. Ei sisällä loukkaantumisia, vahvistettuja aloittajia eikä jäljellä olevan ohjelman vaikeutta.${
+  return `<p class="pf-note">Joukkueiden nykyiset voimasuhteet: luku kertoo, kuinka paljon yli tai alle 50 % joukkueen voittomahdollisuus keskivertojoukkuetta vastaan olisi. Perustuu viime pelien tuloksiin, maali- ja xG-eroihin, laukauksiin ja maalivahteihin. Ei sisällä loukkaantumisia, vahvistettuja aloittajia eikä jäljellä olevan ohjelman vaikeutta.${
     previous.length ? " Nuoli: sijoitusmuutos edellisestä ennusteesta." : ""
   }</p>
 <div class="enn-podium">${podium}</div>
@@ -563,7 +563,7 @@ function renderForecastInfo(sim: SimRow[]): string {
   return `
 ${early}
 <details class="xg-info">
-  <summary>Miten ennuste lasketaan?</summary>
+  <summary>Miten ennuste ja power ranking lasketaan?</summary>
   <p><strong>Näin ennuste syntyy.</strong> Jokaiselle jäljellä olevalle ottelulle lasketaan voittotodennäköisyys
   samalla mallilla kuin ottelun ennakossa: joukkueiden viimeaikaiset tulokset, maalipaikat ja laukaukset,
   maalivahtien taso, kotietu ja pelirasitus. Sen jälkeen loppukausi pelataan satatuhatta kertaa läpi, myös
@@ -579,6 +579,20 @@ ${early}
   <p><strong>Mitä malli ei tiedä.</strong> Loukkaantumiset, kaupat ja tulevat maalivahtivalinnat eivät näy
   ennusteessa. Tasainen kausi on mallille vaikeampi kuin sellainen, jossa vahvuuserot ovat selviä. Ennuste
   päivittyy kuuden tunnin välein, ja siinä on mukana vain päättyneet ottelut.</p>
+  <p><strong>Power ranking.</strong> Power ranking kuvaa joukkueiden nykyisiä voimasuhteita, eikä se ole sama
+  laskelma kuin ennuste. Jokaista osa-aluetta verrataan liigan keskiarvoon, ja tulokset lasketaan yhteen näillä
+  painoilla:</p>
+  <ul>
+    <li>Voitot 30 % (jatkoajalla tai voittolaukauksilla ratkennut peli on puolikas voitto kummallekin).</li>
+    <li>Maaliodottamaero (xG) 30 %: kaikki tilanteet 17 % ja tasaviisikoin 13 %.</li>
+    <li>Maaliero 15 %.</li>
+    <li>Maalivahdit 15 %: torjutut maalit suhteessa odotukseen viime pelien maalivahdeilla.</li>
+    <li>Laukausero 6 % ja kiekonmenetykset omalla alueella 4 %.</li>
+  </ul>
+  <p>Kiinteää ottelumäärää ei ole, vaan uudemmat pelit painavat enemmän. Joukkueen luvut ovat puoliksi lyhyen
+  aikavälin (viimeiset 10 peliä muodostavat puolet painosta) ja puoliksi pidemmän aikavälin (40 peliä) keskiarvoja,
+  joten myös viime kauden loppu näkyy vielä hieman. Maalivahdeilla puoliintumisaika on 25 peliä. Kotietu,
+  pelirasitus ja jäljellä oleva ohjelma eivät vaikuta lukuun.</p>
 </details>`;
 }
 
