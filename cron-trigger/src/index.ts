@@ -28,7 +28,7 @@ interface Env {
 export default {
   async scheduled(event: ScheduledEvent, env: Env): Promise<void> {
     // xHockey: rendering its front page saves the Player of the Day card, also when nobody visits.
-    if (event.cron === "0 */2 * * *") {
+    if (event.cron === "0 */2 * * *" && new Date(event.scheduledTime).getUTCHours() === 12) {
       const page = await fetch("https://xhockey-app.pages.dev/?spoiler=off").catch((): null => null);
       console.log(`xHockey front page: ${page?.status ?? "failed"}`);
     }
