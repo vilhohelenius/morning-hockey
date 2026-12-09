@@ -102,7 +102,12 @@ def build_skater_top(client: NHLClient, season_id: int, limit: int = 1000) -> li
     cayenne_exp = f"seasonId={season_id} and gameTypeId=2"
     rows = client.skater_bios(cayenne_exp, _SKATER_SORT, limit=-1)
     # bios has no shots; the summary report does
-    shots = {r["playerId"]: r.get("shots") or 0 for r in client.skater_summary(cayenne_exp, _SKATER_SORT, limit=-1)}
+    summary = client.skater_summary(cayenne_exp, _SKATER_SORT, limit=-1)
+    shots = {r["playerId"]: r.get("shots") or 0 for r in summary}
+    # A released/waived player has no currentTeamAbbrev; keep the club he last played for.
+    last_team = {r["playerId"]: current_team(r["teamAbbrevs"]) for r in summary if r.get("teamAbbrevs")}
+    for row in rows:
+        row["currentTeamAbbrev"] = row.get("currentTeamAbbrev") or last_team.get(row["playerId"])
     return [
         replace(skater_row(row, season_id), shots=shots.get(row["playerId"], 0))
         for row in cap_per_position(rows, limit)
