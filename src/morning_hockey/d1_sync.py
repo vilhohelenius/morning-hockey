@@ -164,29 +164,36 @@ def _insert_many(client: D1Client, sql: str, rows: list[list]) -> None:
         client.execute(f"{head} {values}")
 
 
+def _replace_table(client: D1Client, table: str, sql: str, rows: list[list], synced_at: str) -> None:
+    """Swaps a table's contents without a window where it is empty: upsert the new rows (PK player_id),
+    then delete whatever the sync did not touch (a player who dropped out of the list). If an insert
+    fails midway the old rows stay, instead of the page showing an empty list until the next good run.
+    An empty result (NHL API hiccup) keeps the old rows. The last column of every row is updated_at."""
+    if not rows:
+        return
+    _insert_many(client, sql.replace("INSERT INTO", "INSERT OR REPLACE INTO", 1), rows)
+    client.execute(f"DELETE FROM {table} WHERE updated_at <> ?", [synced_at])
+
+
 def sync_skater_stats(client: D1Client, rows: list, season_id: int) -> int:
     """Replaces the whole skater_season_stats table with the given rows.
     A full delete-then-reinsert (not an upsert) is deliberate: this is a
     top-N leaderboard, so a player who drops out of it needs to disappear
     from the table too, not just never get updated again."""
     synced_at = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
-    client.execute("DELETE FROM skater_season_stats")
-    _insert_many(client, _INSERT_SKATER_WITH_SHOTS_SQL,
-                 [_skater_params(row, season_id, synced_at)[:-1] + [row.shots, synced_at] for row in rows])
+    _replace_table(client, "skater_season_stats", _INSERT_SKATER_WITH_SHOTS_SQL, [_skater_params(row, season_id, synced_at)[:-1] + [row.shots, synced_at] for row in rows], synced_at)
     return len(rows)
 
 
 def sync_goalie_stats(client: D1Client, rows: list, season_id: int) -> int:
     synced_at = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
-    client.execute("DELETE FROM goalie_season_stats")
-    _insert_many(client, _INSERT_GOALIE_SQL, [_goalie_params(row, season_id, synced_at) for row in rows])
+    _replace_table(client, "goalie_season_stats", _INSERT_GOALIE_SQL, [_goalie_params(row, season_id, synced_at) for row in rows], synced_at)
     return len(rows)
 
 
 def sync_rookie_stats(client: D1Client, rows: list, season_id: int) -> int:
     synced_at = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
-    client.execute("DELETE FROM rookie_season_stats")
-    _insert_many(client, _INSERT_ROOKIE_SQL, [_skater_params(row, season_id, synced_at) for row in rows])
+    _replace_table(client, "rookie_season_stats", _INSERT_ROOKIE_SQL, [_skater_params(row, season_id, synced_at) for row in rows], synced_at)
     return len(rows)
 
 
@@ -226,15 +233,13 @@ def sync_finnish_skaters(client: D1Client, rows: list, season_id: int) -> int:
     """Replaces the whole finnish_skater_stats table -- same delete-then-
     reinsert reasoning as the other leaderboard tables above."""
     synced_at = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
-    client.execute("DELETE FROM finnish_skater_stats")
-    _insert_many(client, _INSERT_FINNISH_SKATER_SQL, [_finnish_skater_params(row, season_id, synced_at) for row in rows])
+    _replace_table(client, "finnish_skater_stats", _INSERT_FINNISH_SKATER_SQL, [_finnish_skater_params(row, season_id, synced_at) for row in rows], synced_at)
     return len(rows)
 
 
 def sync_finnish_goalies(client: D1Client, rows: list, season_id: int) -> int:
     synced_at = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
-    client.execute("DELETE FROM finnish_goalie_stats")
-    _insert_many(client, _INSERT_FINNISH_GOALIE_SQL, [_finnish_goalie_params(row, season_id, synced_at) for row in rows])
+    _replace_table(client, "finnish_goalie_stats", _INSERT_FINNISH_GOALIE_SQL, [_finnish_goalie_params(row, season_id, synced_at) for row in rows], synced_at)
     return len(rows)
 
 
