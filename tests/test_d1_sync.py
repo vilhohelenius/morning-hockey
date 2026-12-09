@@ -180,7 +180,7 @@ GOALIE = GoalieStatRow(
 )
 
 
-def test_sync_skater_stats_deletes_then_reinserts_every_row():
+def test_sync_skater_stats_upserts_then_deletes_stale_rows():
     session = FakeSession()
     client = D1Client("acc123", "db456", "token789", session=session)
 
@@ -188,23 +188,25 @@ def test_sync_skater_stats_deletes_then_reinserts_every_row():
 
     assert count == 1
     assert len(session.calls) == 2
-    assert session.calls[0]["json"]["sql"] == "DELETE FROM skater_season_stats"
-    insert_params = _values(session.calls[1])
+    assert session.calls[0]["json"]["sql"].strip().startswith("INSERT OR REPLACE INTO skater_season_stats")
+    assert session.calls[1]["json"]["sql"] == "DELETE FROM skater_season_stats WHERE updated_at <> ?"
+    insert_params = _values(session.calls[0])
     assert insert_params[0] == 1  # player_id
     assert insert_params[1] == 20262027  # season_id
     assert insert_params[2] == "Connor McDavid"
     assert insert_params[-1] is not None  # updated_at
 
 
-def test_sync_goalie_stats_deletes_then_reinserts_every_row():
+def test_sync_goalie_stats_upserts_then_deletes_stale_rows():
     session = FakeSession()
     client = D1Client("acc123", "db456", "token789", session=session)
 
     count = sync_goalie_stats(client, [GOALIE], 20262027)
 
     assert count == 1
-    assert session.calls[0]["json"]["sql"] == "DELETE FROM goalie_season_stats"
-    insert_params = _values(session.calls[1])
+    assert session.calls[0]["json"]["sql"].strip().startswith("INSERT OR REPLACE INTO goalie_season_stats")
+    assert session.calls[1]["json"]["sql"] == "DELETE FROM goalie_season_stats WHERE updated_at <> ?"
+    insert_params = _values(session.calls[0])
     assert insert_params[0] == 2
     assert insert_params[2] == "Jeremy Swayman"
     assert insert_params[11] == 1.5  # goals_against_average
@@ -218,8 +220,9 @@ def test_sync_rookie_stats_reuses_the_skater_shape_into_its_own_table():
     count = sync_rookie_stats(client, [SKATER], 20262027)
 
     assert count == 1
-    assert session.calls[0]["json"]["sql"] == "DELETE FROM rookie_season_stats"
-    assert _values(session.calls[1])[2] == "Connor McDavid"
+    assert session.calls[0]["json"]["sql"].strip().startswith("INSERT OR REPLACE INTO rookie_season_stats")
+    assert session.calls[1]["json"]["sql"] == "DELETE FROM rookie_season_stats WHERE updated_at <> ?"
+    assert _values(session.calls[0])[2] == "Connor McDavid"
 
 
 FIN_SKATER = LeaderboardRow(
@@ -252,15 +255,16 @@ FIN_GOALIE = GoalieLeaderboardRow(
 )
 
 
-def test_sync_finnish_skaters_deletes_then_reinserts_every_row():
+def test_sync_finnish_skaters_upserts_then_deletes_stale_rows():
     session = FakeSession()
     client = D1Client("acc123", "db456", "token789", session=session)
 
     count = sync_finnish_skaters(client, [FIN_SKATER], 20262027)
 
     assert count == 1
-    assert session.calls[0]["json"]["sql"] == "DELETE FROM finnish_skater_stats"
-    insert_params = _values(session.calls[1])
+    assert session.calls[0]["json"]["sql"].strip().startswith("INSERT OR REPLACE INTO finnish_skater_stats")
+    assert session.calls[1]["json"]["sql"] == "DELETE FROM finnish_skater_stats WHERE updated_at <> ?"
+    insert_params = _values(session.calls[0])
     assert insert_params[0] == 3  # player_id
     assert insert_params[1] == 20262027  # season_id
     assert insert_params[2] == "Mikko Rantanen"
@@ -268,15 +272,16 @@ def test_sync_finnish_skaters_deletes_then_reinserts_every_row():
     assert 4 in insert_params  # penalty_minutes
 
 
-def test_sync_finnish_goalies_deletes_then_reinserts_every_row():
+def test_sync_finnish_goalies_upserts_then_deletes_stale_rows():
     session = FakeSession()
     client = D1Client("acc123", "db456", "token789", session=session)
 
     count = sync_finnish_goalies(client, [FIN_GOALIE], 20262027)
 
     assert count == 1
-    assert session.calls[0]["json"]["sql"] == "DELETE FROM finnish_goalie_stats"
-    insert_params = _values(session.calls[1])
+    assert session.calls[0]["json"]["sql"].strip().startswith("INSERT OR REPLACE INTO finnish_goalie_stats")
+    assert session.calls[1]["json"]["sql"] == "DELETE FROM finnish_goalie_stats WHERE updated_at <> ?"
+    insert_params = _values(session.calls[0])
     assert insert_params[0] == 4
     assert insert_params[2] == "Juuse Saros"
     assert insert_params[10] == 2.0  # goals_against_average
@@ -493,7 +498,7 @@ def test_sync_xg_games_inlines_values_and_chunks_rows():
     assert len(session.calls) == 3  # 200 + 1 skater rows, then the goalie row
     first = session.calls[0]["json"]
     assert first["params"] == []
-    assert first["sql"].startswith("INSERT OR REPLACE INTO skater_game_xg (game_id,player_id,")
+    assert first["sql"].strip().startswith("INSERT OR REPLACE INTO skater_game_xg (game_id,player_id,")
     assert "(2024020001,8000000,1,20242025,'2024-10-04',3,2,1,0.25)" in first["sql"]
     assert session.calls[2]["json"]["sql"].endswith("(2024020001,8480045,2,20242025,'2024-10-04',30,2,2.5)")
 
@@ -528,3 +533,11 @@ def test_batched_roster_insert_runs_against_the_real_schema():
     sync_team_rosters(SqliteD1(), {"CHI": (skaters, [ROSTER_GOALIE])})
 
     assert db.execute("SELECT count(*), max(name) FROM team_roster_skaters").fetchone() == (250, "Ryan O'Reilly Åäö")
+
+
+def test_empty_leaderboard_keeps_the_old_rows():
+    session = FakeSession()
+    client = D1Client("acc123", "db456", "token789", session=session)
+
+    assert sync_skater_stats(client, [], 20262027) == 0
+    assert session.calls == []
