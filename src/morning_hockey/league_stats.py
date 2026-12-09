@@ -86,6 +86,9 @@ def cap_per_position(rows: list[dict], limit: int) -> list[dict]:
     land in an overall top-N cut, rather than a genuinely complete top-N for
     that position. Shared with rookies.py, which builds its list the same
     way starting from a different (rookie-filtered) set of rows."""
+    # A player NHL lists without a current team (released/waived) has no team to show and would
+    # violate skater_season_stats.team_abbrev NOT NULL, failing the whole slow-tier sync.
+    rows = [r for r in rows if r.get("currentTeamAbbrev")]
     forwards = [r for r in rows if r["positionCode"] != "D"][:limit]
     defensemen = [r for r in rows if r["positionCode"] == "D"][:limit]
     return sorted(forwards + defensemen, key=lambda r: (-r["points"], -r["goals"], r["skaterFullName"]))
