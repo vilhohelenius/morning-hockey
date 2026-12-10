@@ -336,7 +336,6 @@ def sync_digest(client: D1Client, digest) -> int:
 
 # ---------- Team rosters (all 32 teams, full roster + season stats) ----------
 
-_DELETE_ROSTER_SKATERS_SQL = "DELETE FROM team_roster_skaters"
 _INSERT_ROSTER_SKATER_SQL = """
 INSERT INTO team_roster_skaters (
     player_id, team_abbrev, name, position, nationality, sweater_number, headshot,
@@ -344,7 +343,6 @@ INSERT INTO team_roster_skaters (
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 
-_DELETE_ROSTER_GOALIES_SQL = "DELETE FROM team_roster_goalies"
 _INSERT_ROSTER_GOALIE_SQL = """
 INSERT INTO team_roster_goalies (
     player_id, team_abbrev, name, nationality, sweater_number, headshot,
@@ -355,13 +353,11 @@ INSERT INTO team_roster_goalies (
 
 def sync_team_rosters(client: D1Client, rosters: dict) -> tuple[int, int]:
     """Replaces the whole team_roster_skaters/team_roster_goalies tables
-    with the given {abbrev: (skaters, goalies)} map. Full delete-then-
-    reinsert, same reasoning as the other leaderboard tables: a traded or
-    waived player needs to disappear from their old team's roster, not
-    just stop getting updated. Returns (skater_count, goalie_count)."""
+    with the given {abbrev: (skaters, goalies)} map: upsert, then delete the
+    rows this sync did not touch (_replace_table), so a traded or waived
+    player disappears from the old roster but the table is never empty
+    midway. Returns (skater_count, goalie_count)."""
     synced_at = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
-    client.execute(_DELETE_ROSTER_SKATERS_SQL)
-    client.execute(_DELETE_ROSTER_GOALIES_SQL)
 
     skater_rows = [
         [
@@ -381,8 +377,8 @@ def sync_team_rosters(client: D1Client, rosters: dict) -> tuple[int, int]:
         for abbrev, (_, goalies) in rosters.items()
         for row in goalies
     ]
-    _insert_many(client, _INSERT_ROSTER_SKATER_SQL, skater_rows)
-    _insert_many(client, _INSERT_ROSTER_GOALIE_SQL, goalie_rows)
+    _replace_table(client, "team_roster_skaters", _INSERT_ROSTER_SKATER_SQL, skater_rows, synced_at)
+    _replace_table(client, "team_roster_goalies", _INSERT_ROSTER_GOALIE_SQL, goalie_rows, synced_at)
     return len(skater_rows), len(goalie_rows)
 
 

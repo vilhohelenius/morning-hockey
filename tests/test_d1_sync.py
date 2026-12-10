@@ -435,16 +435,18 @@ def test_sync_team_rosters_replaces_the_whole_table_across_every_team():
 
     assert skater_count == 1
     assert goalie_count == 1
-    assert session.calls[0]["json"]["sql"] == "DELETE FROM team_roster_skaters"
-    assert session.calls[1]["json"]["sql"] == "DELETE FROM team_roster_goalies"
+    assert "INSERT OR REPLACE INTO team_roster_skaters" in session.calls[0]["json"]["sql"]
+    assert "INSERT OR REPLACE INTO team_roster_goalies" in session.calls[2]["json"]["sql"]
+    assert session.calls[1]["json"]["sql"] == "DELETE FROM team_roster_skaters WHERE updated_at <> ?"
+    assert session.calls[3]["json"]["sql"] == "DELETE FROM team_roster_goalies WHERE updated_at <> ?"
 
-    skater_params = _values(session.calls[2])
+    skater_params = _values(session.calls[0])
     assert skater_params[0] == 5  # player_id
     assert skater_params[1] == "CHI"  # team_abbrev
     assert skater_params[4] == "CAN"  # nationality
     assert skater_params[5] == 98  # sweater_number
 
-    goalie_params = _values(session.calls[3])
+    goalie_params = _values(session.calls[2])
     assert goalie_params[0] == 6
     assert goalie_params[1] == "CHI"
     assert goalie_params[3] == "CZE"  # nationality
@@ -540,4 +542,12 @@ def test_empty_leaderboard_keeps_the_old_rows():
     client = D1Client("acc123", "db456", "token789", session=session)
 
     assert sync_skater_stats(client, [], 20262027) == 0
+    assert session.calls == []
+
+
+def test_empty_rosters_keep_the_old_rows():
+    session = FakeSession()
+    client = D1Client("acc123", "db456", "token789", session=session)
+
+    assert sync_team_rosters(client, {"TOR": ([], [])}) == (0, 0)
     assert session.calls == []
