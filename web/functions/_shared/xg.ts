@@ -393,7 +393,7 @@ async function fetchSeasonSums(db: D1Database, table: string, expr: string, ids:
   try {
     const { results } = await db
       .prepare(
-        `SELECT player_id, SUM(${expr}) AS v FROM ${table} WHERE player_id IN (${ids.map(() => "?").join(",")}) AND season = (SELECT MAX(season) FROM ${table}) GROUP BY player_id`,
+        `SELECT player_id, SUM(${expr}) AS v FROM ${table} WHERE player_id IN (${ids.map(() => "?").join(",")}) AND season = (SELECT season FROM ${table} ORDER BY game_id DESC LIMIT 1) GROUP BY player_id`,
       )
       .bind(...ids)
       .all<{ player_id: number; v: number | null }>();
