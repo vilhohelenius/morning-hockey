@@ -77,10 +77,12 @@ export const roundKey = (round: GameRow[]): string | null => (round.length ? `${
 
 // Candidates only: callers heal lagging live states, then call latestRound.
 export async function loadRoundCandidates(db: D1Database): Promise<GameRow[]> {
+  // start_time_utc is stored as "…+00:00": compare it raw (datetime() forced a full scan); the date filter lets idx_games_date narrow it.
+  const iso = (ms: number) => new Date(ms).toISOString().slice(0, 19) + "+00:00";
+  const now = Date.now();
   const { results } = await db
-    .prepare(
-      "SELECT * FROM games WHERE datetime(start_time_utc) <= datetime('now') AND datetime(start_time_utc) > datetime('now', '-3 days') ORDER BY start_time_utc ASC",
-    )
+    .prepare("SELECT * FROM games WHERE date >= ? AND start_time_utc <= ? AND start_time_utc > ? ORDER BY start_time_utc ASC")
+    .bind(iso(now - 4 * 86400000).slice(0, 10), iso(now), iso(now - 3 * 86400000))
     .all<GameRow>();
   return results;
 }
