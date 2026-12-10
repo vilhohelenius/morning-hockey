@@ -20,3 +20,14 @@ def test_sql_literal_escapes_names():
 
     assert _sql_literal("Jackson Blake") == "'Jackson Blake'"
     assert _sql_literal("Ryan O'Reilly") == "'Ryan O''Reilly'"
+
+
+def test_all_streaks_floors_and_several_per_player():
+    from morning_hockey.sync_streaks import compute_all_streaks
+
+    pts = [1] * 9 + [0] + [1] * 8 + [0] + [1] * 5  # 9 and 8 (both "best"), running 5 ("active")
+    rows = compute_all_streaks([g(1, d, p, d) for d, p in enumerate(pts, 1)], 20262027)
+    best = sorted(r["games"] for r in rows if r["kind"] == "best")
+    active = [r for r in rows if r["kind"] == "active"]
+    assert best == [8, 9] and len(active) == 1 and active[0]["games"] == 5 and active[0]["ongoing"] == 1
+    assert not any(r["ongoing"] for r in rows if r["games"] == 9)
