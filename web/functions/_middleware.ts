@@ -1,19 +1,21 @@
-// Cache invalidation for the home page's private HTTP cache (see index.ts).
-// The home page is cached by the browser with `Vary: Cookie`, so any change
-// to a cookie (login/logout, theme, tulospiilo, highlights) already misses
-// the cache. Favorites live only in D1 and change no cookie, so every
-// non-GET request (all settings/favorites mutations are POSTs) bumps this
-// non-HttpOnly version cookie too; app.js also compares it to detect stale
-// bfcache / back-forward restores.
-import { withSession } from "./_shared/auth";
-import type { Env } from "./_shared/types";
+// Morning Hockey has moved into xHockey: every address redirects there (301), to the matching page where one exists.
+const TO = "https://xhockey-app.pages.dev";
+const MAP: [RegExp, string][] = [
+  [/^\/ottelut\/(\d+)/, "/games/$1"],
+  [/^\/pelaajat\/(\d+)/, "/player/$1"],
+  [/^\/joukkueet\/([A-Za-z]{3})/, "/team/$1"],
+  [/^\/(tilastot|pisteporssi)\/?$/, "/stats/players"],
+  [/^\/maalivahtiporssi\/?$/, "/stats/goalies"],
+  [/^\/suomiporssi\/?$/, "/country"],
+  [/^\/(ennusteet|playoffit|sarjataulukko)\/?$/, "/forecasts"],
+  [/^\/arkisto/, "/games/archive"],
+  [/^\/(primetime|bingo)\/?$/, "/games/$1"],
+  [/^\/suosikit\/?$/, "/favorites"],
+];
 
-export const onRequest: PagesFunction<Env> = async (context) => {
-  const response = await context.next(await withSession(context.request, context.env));
-  const method = context.request.method;
-  if (method === "GET" || method === "HEAD" || method === "OPTIONS") return response;
-
-  const out = new Response(response.body, response);
-  out.headers.append("Set-Cookie", `mh_v=${Date.now().toString(36)}; Path=/; Max-Age=31536000; SameSite=Lax`);
-  return out;
+export const onRequest: PagesFunction = async ({ request }) => {
+  const url = new URL(request.url);
+  const hit = MAP.find(([re]) => re.test(url.pathname));
+  const path = hit ? url.pathname.match(hit[0])![0].replace(hit[0], hit[1]) : "/";
+  return Response.redirect(TO + path + (hit ? url.search : ""), 301);
 };
